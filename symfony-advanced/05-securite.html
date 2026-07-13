@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Le nouveau système de sécurité — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 05 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 05</span>
+    <h1>Le nouveau système de sécurité</h1>
+    <p class="lead">C'est le composant qui a subi la réécriture la plus profonde depuis ton époque.
+    Les providers/firewalls/voters que tu connais existent toujours, mais toute la couche
+    d'<em>authentification</em> — form_login opaque, Guard, encoders, anonymous — a été remplacée par
+    un modèle unique : les <strong>authenticators</strong> et leur <strong>Passport</strong>.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#histoire">Ce qui a été réécrit, et pourquoi</a></li>
+      <li><a href="#yaml">security.yaml : avant / après</a></li>
+      <li><a href="#user">User &amp; password hashers</a></li>
+      <li><a href="#authenticators">Authenticators, Passport &amp; badges</a></li>
+      <li><a href="#autorisation">Autorisation : #[IsGranted] &amp; voters</a></li>
+      <li><a href="#bonus">Les nouveautés bonus</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="histoire">Ce qui a été réécrit, et pourquoi</h2>
+  <p>En Symfony 3, l'authentification était un empilement : listeners de firewall,
+  <code>SimpleFormAuthenticator</code>, Guard (2.8+) par-dessus, providers… Chaque mécanisme avait sa
+  propre plomberie. La refonte (expérimentale en <strong>5.1</strong>, stable et recommandée en
+  <strong>5.3</strong>, seule survivante en <strong>6.0</strong>) unifie tout derrière un seul concept :</p>
+  <ul>
+    <li>Chaque manière de s'authentifier (formulaire, JSON, token d'API, lien magique, certificat…)
+    est un <strong>authenticator</strong>.</li>
+    <li>Un authenticator produit un <strong>Passport</strong> : l'identité (<code>UserBadge</code>) +
+    des preuves et options (<em>badges</em> : <code>PasswordCredentials</code>,
+    <code>CsrfTokenBadge</code>, <code>RememberMeBadge</code>…).</li>
+    <li>Le framework se charge du reste : vérification du mot de passe, CSRF, remember me, événements
+    (<code>CheckPassportEvent</code>, <code>LoginSuccessEvent</code>, <code>LoginFailureEvent</code>,
+    <code>LogoutEvent</code>).</li>
+  </ul>
+  <div class="warn">
+    <strong>Guard est mort</strong> (déprécié 5.3, supprimé 6.0). Si ton appli 3.x/4.x a des
+    <code>GuardAuthenticator</code>, leur migration est mécanique : <code>getCredentials()</code> +
+    <code>getUser()</code> + <code>checkCredentials()</code> fusionnent en une méthode
+    <code>authenticate(): Passport</code>. Exemple complet plus bas.
+  </div>
+
+  <h2 id="yaml">security.yaml : avant / après</h2>
+  <p>Compare ton <code>security.yml</code> de 2016 avec l'équivalent actuel :</p>
+  <pre><code><span class="c"># ── Symfony 3 ──────────────────────────────</span>
+security:
+    encoders:
+        AppBundle\Entity\User: bcrypt
+    providers:
+        app_users:
+            entity: { class: AppBundle:User, property: email }
+    firewalls:
+        dev:
+            pattern: ^/(_(profiler|wdt)|css|images|js)/
+            security: false
+        main:
+            anonymous: ~
+            form_login:
+                login_path: login
+                check_path: login
+            logout: { path: /logout }
+    access_control:
+        - { path: ^/admin, roles: ROLE_ADMIN }
+        - { path: ^/login, roles: IS_AUTHENTICATED_ANONYMOUSLY }
+
+<span class="c"># ── Aujourd'hui ────────────────────────────</span>
+security:
+    password_hashers:                       <span class="c"># "encoders" renommé (5.3)</span>
+        Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
+    providers:
+        app_users:
+            entity: { class: App\Entity\User, property: email }
+    firewalls:
+        dev:
+            pattern: ^/(_(profiler|wdt)|css|images|js)/
+            security: false
+        main:
+            lazy: true                      <span class="c"># remplace anonymous: ~ (5.1)</span>
+            provider: app_users
+            form_login:
+                login_path: app_login
+                check_path: app_login
+                enable_csrf: true
+            custom_authenticators:
+                - App\Security\ApiTokenAuthenticator
+            logout: { path: app_logout }
+            login_throttling: ~             <span class="c"># anti brute-force intégré (5.2)</span>
+    access_control:
+        - { path: ^/admin, roles: ROLE_ADMIN }
+        - { path: ^/login, roles: PUBLIC_ACCESS }   <span class="c"># ex-IS_AUTHENTICATED_ANONYMOUSLY</span></code></pre>
+  <p>À noter : <code>hashers 'auto'</code> choisit le meilleur algorithme disponible (bcrypt/argon2id)
+  et <strong>re-hashe automatiquement</strong> les mots de passe existants au fil des connexions quand
+  l'algo évolue. L'« utilisateur anonyme » n'existe plus : pas de token = pas d'utilisateur,
+  et <code>lazy: true</code> évite de charger la session tant que rien ne la demande.</p>
+
+  <h2 id="user">User &amp; password hashers : les renommages à connaître</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Symfony 3</th><th>Aujourd'hui</th><th>Depuis</th></tr></thead>
+    <tbody>
+      <tr><td><code>getUsername()</code></td><td><code>getUserIdentifier()</code></td><td>dépr. 5.3, retiré 6.0</td></tr>
+      <tr><td><code>getSalt()</code> sur UserInterface</td><td>supprimé (les hashers modernes embarquent le sel)</td><td>6.0</td></tr>
+      <tr><td><code>getPassword()</code> sur UserInterface</td><td>interface dédiée <code>PasswordAuthenticatedUserInterface</code></td><td>5.3</td></tr>
+      <tr><td><code>UserPasswordEncoderInterface</code></td><td><code>UserPasswordHasherInterface</code> (<code>hashPassword()</code>)</td><td>5.3</td></tr>
+      <tr><td><code>Symfony\Component\Security\Core\User\User</code></td><td><code>InMemoryUser</code></td><td>5.3</td></tr>
+      <tr><td><code>eraseCredentials()</code></td><td>dépréciée (7.3) — ne plus l'implémenter avec du code</td><td>7.3</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p><code>bin/console make:user</code> génère une classe User conforme ; c'est le plus court chemin
+  pour voir l'état de l'art.</p>
+
+  <h2 id="authenticators">Écrire un authenticator : Passport &amp; badges</h2>
+  <p>Voici la migration type d'un Guard d'API token vers le système actuel :</p>
+  <pre><code><span class="c">// ── Guard (Symfony 3/4) : 6 méthodes, logique éclatée ──</span>
+class ApiTokenAuthenticator extends AbstractGuardAuthenticator
+{
+    public function supports(Request $request) { <span class="c">/* … */</span> }
+    public function getCredentials(Request $request) { <span class="c">/* … */</span> }
+    public function getUser($credentials, UserProviderInterface $provider) { <span class="c">/* … */</span> }
+    public function checkCredentials($credentials, UserInterface $user) { <span class="c">/* … */</span> }
+    public function onAuthenticationSuccess(<span class="c">/* … */</span>) { }
+    public function onAuthenticationFailure(<span class="c">/* … */</span>) { }
+}
+
+<span class="c">// ── Authenticator moderne : authenticate() retourne un Passport ──</span>
+use Symfony\Component\Security\Http\Authenticator\AbstractAuthenticator;
+use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
+use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
+
+final class ApiTokenAuthenticator extends AbstractAuthenticator
+{
+    public function __construct(private readonly ApiTokenRepository $tokens) {}
+
+    public function supports(Request $request): ?bool
+    {
+        return $request-&gt;headers-&gt;has('X-AUTH-TOKEN');
+    }
+
+    public function authenticate(Request $request): Passport
+    {
+        $token = $request-&gt;headers-&gt;get('X-AUTH-TOKEN');
+
+        <span class="c">// Le closure du UserBadge charge l'utilisateur ; exception = échec propre</span>
+        return new SelfValidatingPassport(new UserBadge($token, function (string $token) {
+            return $this-&gt;tokens-&gt;findOneByToken($token)?-&gt;getUser()
+                ?? throw new UserNotFoundException();
+        }));
+    }
+
+    public function onAuthenticationSuccess(Request $request, TokenInterface $token, string $firewallName): ?Response
+    {
+        return null;    <span class="c">// null = continuer vers le contrôleur</span>
+    }
+
+    public function onAuthenticationFailure(Request $request, AuthenticationException $exception): ?Response
+    {
+        return new JsonResponse(['error' =&gt; 'invalid token'], Response::HTTP_UNAUTHORIZED);
+    }
+}</code></pre>
+  <p>Pour un formulaire de connexion avec mot de passe, le Passport combine les badges :</p>
+  <pre><code>return new Passport(
+    new UserBadge($email),
+    new PasswordCredentials($password),      <span class="c">// le framework vérifie le hash pour toi</span>
+    [new CsrfTokenBadge('authenticate', $csrfToken), new RememberMeBadge()]
+);</code></pre>
+  <div class="tip">
+    <strong>Tu n'as souvent AUCUN authenticator à écrire :</strong> <code>form_login</code>,
+    <code>json_login</code>, <code>http_basic</code>, <code>access_token</code> (6.2+, avec support
+    OIDC pour valider des JWT), <code>login_link</code>, <code>remember_me</code>, <code>x509</code>
+    sont des authenticators intégrés activables en YAML. Le custom ne sert que pour les flux exotiques.
+    <code>make:security:form-login</code> ou <code>make:auth</code> génèrent tout le boilerplate.
+  </div>
+
+  <h2 id="autorisation">Autorisation : #[IsGranted], #[CurrentUser], voters</h2>
+  <p>Les <strong>voters</strong> fonctionnent comme en 3.x (c'est toujours la bonne réponse pour la
+  logique métier d'accès), <code>make:voter</code> les génère. Ce qui change, c'est la surface :</p>
+  <pre><code>use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Symfony\Component\Security\Http\Attribute\CurrentUser;
+
+#[Route('/admin')]
+#[IsGranted('ROLE_ADMIN')]                        <span class="c">// sur la classe entière…</span>
+final class AdminController extends AbstractController
+{
+    #[Route('/posts/{id}/edit')]
+    #[IsGranted('POST_EDIT', subject: 'post')]     <span class="c">// …ou par action, avec sujet pour le voter</span>
+    public function edit(Post $post, #[CurrentUser] User $user): Response
+    {
+        <span class="c">// #[CurrentUser] : injection propre de l'utilisateur connecté</span>
+    }
+}</code></pre>
+  <p>Autres briques : <code>Security</code> (le service <code>Symfony\Bundle\SecurityBundle\Security</code>)
+  expose <code>getUser()</code>, <code>isGranted()</code>, et depuis 6.2
+  <strong><code>login()</code> / <code>logout()</code> programmatiques</strong> — fini les hacks de
+  token storage pour connecter un utilisateur après inscription. Les hiérarchies de rôles,
+  <code>access_control</code> et les expressions existent toujours.</p>
+
+  <h2 id="bonus">Les nouveautés bonus</h2>
+  <ul>
+    <li><strong>Login throttling</strong> (5.2) : une ligne dans le firewall, s'appuie sur le composant
+    RateLimiter, bloque le brute-force par utilisateur + IP.</li>
+    <li><strong>Login links / magic links</strong> (5.2) : authentification sans mot de passe, signée
+    et expirante, avec <code>NotifierInterface</code> pour l'envoi.</li>
+    <li><strong>Remember me signé</strong> : plus besoin de colonne en BDD, cookies signés ;
+    <code>#[IsGranted('IS_AUTHENTICATED_REMEMBERED')]</code> pour le « soft login ».</li>
+    <li><strong>Access tokens &amp; OIDC</strong> (6.2+) : firewall <code>access_token</code> avec
+    handlers pour tokens opaques ou JWT OIDC — le cas « API derrière Keycloak » se règle en YAML.</li>
+    <li><strong>Profiler</strong> : le panneau Security montre l'authenticator utilisé, les badges
+    résolus et les votes des voters avec leur détail — précieux pour déboguer.</li>
+  </ul>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Le parcours généré</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Dans un projet <code>--webapp</code> : génère un User, un formulaire de connexion et une page
+      d'inscription uniquement avec MakerBundle. Liste les commandes, puis lis le code généré et repère :
+      le Passport, les badges utilisés, et où le mot de passe est hashé.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">bin/console</span> make:user                      <span class="c"># entité + provider + hasher config</span>
+<span class="p">$</span> <span class="k">bin/console</span> make:security:form-login       <span class="c"># contrôleur + template + config firewall</span>
+<span class="p">$</span> <span class="k">bin/console</span> make:registration-form         <span class="c"># inscription + hashPassword()</span></code></pre>
+        <p><code>make:security:form-login</code> configure l'authenticator <em>intégré</em>
+        <code>form_login</code> (pas de classe custom !). Le hash se fait dans le contrôleur
+        d'inscription via <code>UserPasswordHasherInterface::hashPassword()</code>. Avec
+        <code>make:auth</code> à la place, tu obtiens un authenticator custom complet — compare les
+        deux approches.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Migrer un Guard authenticator</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Sur papier (ou dans le bac à sable) : migre ce Guard de 2018 vers un authenticator moderne.</p>
+      <pre><code>class LoginFormAuthenticator extends AbstractFormLoginAuthenticator
+{
+    public function getCredentials(Request $request)
+    {
+        return [
+            'email' =&gt; $request-&gt;request-&gt;get('email'),
+            'password' =&gt; $request-&gt;request-&gt;get('password'),
+            'csrf_token' =&gt; $request-&gt;request-&gt;get('_csrf_token'),
+        ];
+    }
+
+    public function getUser($credentials, UserProviderInterface $userProvider)
+    {
+        if (!$this-&gt;csrfTokenManager-&gt;isTokenValid(new CsrfToken('authenticate', $credentials['csrf_token']))) {
+            throw new InvalidCsrfTokenException();
+        }
+        return $this-&gt;em-&gt;getRepository(User::class)-&gt;findOneBy(['email' =&gt; $credentials['email']]);
+    }
+
+    public function checkCredentials($credentials, UserInterface $user)
+    {
+        return $this-&gt;passwordEncoder-&gt;isPasswordValid($user, $credentials['password']);
+    }
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>final class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
+{
+    use TargetPathTrait;
+
+    public const LOGIN_ROUTE = 'app_login';
+
+    public function __construct(private readonly UrlGeneratorInterface $urlGenerator) {}
+
+    public function authenticate(Request $request): Passport
+    {
+        $email = $request-&gt;getPayload()-&gt;getString('email');
+
+        return new Passport(
+            new UserBadge($email),                                        <span class="c">// ex-getUser()</span>
+            new PasswordCredentials($request-&gt;getPayload()-&gt;getString('password')), <span class="c">// ex-checkCredentials()</span>
+            [new CsrfTokenBadge('authenticate', $request-&gt;getPayload()-&gt;getString('_csrf_token'))]
+        );
+    }
+
+    public function onAuthenticationSuccess(Request $request, TokenInterface $token, string $firewallName): ?Response
+    {
+        return new RedirectResponse(
+            $this-&gt;getTargetPath($request-&gt;getSession(), $firewallName)
+                ?? $this-&gt;urlGenerator-&gt;generate('app_home')
+        );
+    }
+
+    protected function getLoginUrl(Request $request): string
+    {
+        return $this-&gt;urlGenerator-&gt;generate(self::LOGIN_ROUTE);
+    }
+}</code></pre>
+        <p>Points clés : plus d'EntityManager injecté (le <code>UserBadge</code> délègue au provider
+        configuré), plus de vérification manuelle du CSRF ni du mot de passe (badges → le framework
+        vérifie), et l'enregistrement se fait via <code>custom_authenticators</code> dans le firewall.
+        Trois méthodes de plomberie ont disparu.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Traquer une connexion dans le profiler</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Active <code>login_throttling</code> (5 essais max par minute), rate volontairement 6
+      connexions, puis explique ce que tu observes. Ensuite, connecte-toi correctement et inspecte le
+      panneau Security du profiler : quel authenticator a gagné ? quels badges sont marqués
+      « resolved » ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c"># config/packages/security.yaml, dans le firewall main :</span>
+login_throttling:
+    max_attempts: 5
+    interval: '1 minute'</code></pre>
+        <p>Au 6e essai : <code>TooManyLoginAttemptsAuthenticationException</code>, message générique
+        (pas d'indice sur l'existence du compte). Le compteur est par identifiant <em>et</em> par IP.
+        Dans le profiler d'une connexion réussie : l'authenticator <code>FormLoginAuthenticator</code>
+        (intégré) apparaît dans la liste avec « supports: true », et les badges
+        <code>CsrfTokenBadge</code>, <code>PasswordCredentials</code>, <code>UserBadge</code> sont tous
+        « Resolved ». Un badge non résolu = authentification refusée : c'est le mécanisme de sûreté du
+        système.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/security.html">Security</a> — la référence complète du système actuel</li>
+    <li><a href="https://symfony.com/doc/current/security/custom_authenticator.html">How to Write a Custom Authenticator</a></li>
+    <li><a href="https://symfony.com/blog/new-in-symfony-5-1-updated-security-system">New in Symfony 5.1: Updated Security System</a></li>
+    <li><a href="https://symfony.com/blog/new-in-symfony-5-3-guard-component-deprecation">New in Symfony 5.3: Guard Component Deprecation</a></li>
+    <li><a href="https://symfonycasts.com/screencast/symfony6-upgrade/authenticator-upgrade">SymfonyCasts — Security Upgrades (Symfony 6)</a></li>
+    <li><a href="https://smaine-milianni.medium.com/the-new-features-of-the-symfony-security-component-from-5-2-8eff0d2487ce">The new features of the Security component from 5.2 (Medium)</a></li>
+  </ul>
+
+  <div class="pager">
+    <a href="04-controleurs-attributs.html"><span class="dir">← Thème précédent</span><span class="lbl">04 · Contrôleurs, routing &amp; attributs</span></a>
+    <a class="next" href="06-nouveaux-composants.html"><span class="dir">Thème suivant →</span><span class="lbl">06 · Les nouveaux composants</span></a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Contrôleurs, routing &amp; attributs — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 04 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 04</span>
+    <h1>Contrôleurs, routing &amp; attributs</h1>
+    <p class="lead">Les annotations en docblock (<code>@Route</code>, <code>@ORM\Column</code>,
+    <code>@ParamConverter</code>) ont été intégralement remplacées par les <strong>attributs natifs
+    PHP 8</strong> — et au passage, Symfony a absorbé dans son cœur tout ce que
+    SensioFrameworkExtraBundle bricolait. Le contrôleur moderne est plus déclaratif et plus typé.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#annotations">Annotations → attributs : l'histoire</a></li>
+      <li><a href="#route">#[Route] dans le détail</a></li>
+      <li><a href="#abstract">AbstractController</a></li>
+      <li><a href="#doctrine">Entités Doctrine modernes</a></li>
+      <li><a href="#mapping">MapEntity, MapRequestPayload &amp; co</a></li>
+      <li><a href="#resolvers">Les value resolvers</a></li>
+      <li><a href="#forms">Et les formulaires ?</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="annotations">Annotations → attributs : ce qui s'est passé</h2>
+  <p>Tes <code>@Route</code> de Symfony 3 étaient parsés par <code>doctrine/annotations</code> — une
+  bibliothèque qui lisait les docblocks par réflexion. PHP 8.0 (2020) a introduit les
+  <strong>attributs natifs</strong> <code>#[...]</code> : même idée, mais dans le langage, validés par
+  le moteur, sans parseur externe.</p>
+  <ul>
+    <li><strong>Symfony 5.2</strong> (2020) : toutes les annotations Symfony ont un équivalent attribut.</li>
+    <li><strong>Symfony 6.x</strong> : les attributs deviennent la voie officielle ; MakerBundle ne génère plus que ça.</li>
+    <li><strong>Symfony 7.0</strong> (2023) : le support des annotations est <strong>supprimé</strong>.
+    <code>doctrine/annotations</code> n'est plus utilisé du tout.</li>
+  </ul>
+  <pre><code><span class="c">// Symfony 3 — annotation dans un docblock</span>
+/**
+ * @Route("/blog/{slug}", name="blog_show", requirements={"slug"="[a-z0-9-]+"})
+ * @Method("GET")
+ */
+public function showAction($slug) { }
+
+<span class="c">// Aujourd'hui — attribut natif, arguments nommés, constantes utilisables</span>
+#[Route('/blog/{slug}', name: 'blog_show', requirements: ['slug' =&gt; Requirement::ASCII_SLUG], methods: ['GET'])]
+public function show(string $slug): Response { }</code></pre>
+
+  <div class="note">
+    <strong>Pourquoi c'est mieux qu'un simple changement de syntaxe :</strong> les attributs sont
+    analysables statiquement (IDE, PHPStan les valident), acceptent des constantes
+    (<code>Requirement::DIGITS</code>, enums), et la conversion est 100 % automatisable par Rector
+    (thème 08). Le suffixe <code>Action</code> et le <code>@Method</code> séparé ont disparu aussi.
+  </div>
+
+  <h2 id="route">#[Route] dans le détail</h2>
+  <pre><code>use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Requirement\Requirement;
+
+#[Route('/admin', name: 'admin_')]            <span class="c">// préfixe de classe + préfixe de nom</span>
+final class AdminController extends AbstractController
+{
+    #[Route('/dashboard', name: 'dashboard')] <span class="c">// nom final : admin_dashboard</span>
+    public function dashboard(): Response { }
+
+    #[Route('/orders/{id}', name: 'order', requirements: ['id' =&gt; Requirement::DIGITS])]
+    #[Route('/commandes/{id}', name: 'order_fr')]   <span class="c">// attributs répétables !</span>
+    public function order(int $id): Response { }
+
+    #[Route('/export.{_format}', name: 'export', defaults: ['_format' =&gt; 'csv'],
+        condition: "request.headers.get('User-Agent') matches '/internal/'")]
+    public function export(string $_format): Response { }
+}</code></pre>
+  <p>Nouveautés notables depuis la 3.x : routes <strong>localisées</strong> (un tableau
+  <code>path: ['fr' =&gt; '/a-propos', 'en' =&gt; '/about']</code>), <code>priority:</code> pour
+  arbitrer les collisions, <code>Requirement::*</code> (constantes prêtes à l'emploi :
+  <code>UUID</code>, <code>ASCII_SLUG</code>, <code>DIGITS</code>, <code>DATE_YMD</code>…), les
+  <strong>enums PHP en requirements</strong>, et des paramètres de query string mappés (voir plus bas).
+  La config YAML/PHP des routes existe toujours ; <code>config/routes.yaml</code> importe les attributs
+  de <code>src/Controller/</code>.</p>
+
+  <h2 id="abstract">AbstractController : le remplaçant de Controller</h2>
+  <p>La classe <code>Controller</code> et son <code>$this-&gt;get('service')</code> ont disparu
+  (dépréciés en 4.2, retirés en 5.0). <code>AbstractController</code> garde tes helpers favoris —
+  <code>render()</code>, <code>redirectToRoute()</code>, <code>createForm()</code>,
+  <code>json()</code>, <code>denyAccessUnlessGranted()</code>, <code>addFlash()</code> — mais sans accès
+  au conteneur complet : tout le reste s'injecte (thème 03).</p>
+  <pre><code>final class BlogController extends AbstractController
+{
+    <span class="c">// injection par constructeur…</span>
+    public function __construct(private readonly PostRepository $posts) {}
+
+    <span class="c">// …ou par argument d'action, au choix</span>
+    #[Route('/blog', name: 'blog_index')]
+    public function index(Request $request, LoggerInterface $logger): Response
+    {
+        return $this-&gt;render('blog/index.html.twig', [
+            'posts' =&gt; $this-&gt;posts-&gt;findLatest(),
+        ]);
+    }
+}</code></pre>
+
+  <h2 id="doctrine">Entités Doctrine modernes : attributs + propriétés typées</h2>
+  <p>Doctrine ORM 2.9 a introduit les attributs ; ORM 3.0 (2024) a <strong>supprimé les annotations</strong>.
+  Combiné aux propriétés typées de PHP, une entité 2026 ressemble à ça :</p>
+  <pre><code>use Doctrine\ORM\Mapping as ORM;
+
+#[ORM\Entity(repositoryClass: PostRepository::class)]
+class Post
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\Column(length: 255, unique: true)]
+    private string $slug;
+
+    #[ORM\Column(type: Types::TEXT)]
+    private string $content;
+
+    #[ORM\Column]
+    private \DateTimeImmutable $publishedAt;   <span class="c">// plus de type="datetime" : déduit du type PHP !</span>
+
+    #[ORM\ManyToOne(inversedBy: 'posts')]
+    #[ORM\JoinColumn(nullable: false)]
+    private ?Author $author = null;
+}</code></pre>
+  <p>Remarque : le <em>type de colonne est déduit du type PHP</em> quand c'est possible, et les enums
+  PHP sont mappables nativement (<code>#[ORM\Column(enumType: Status::class)]</code>). Les migrations
+  (DoctrineMigrationsBundle) ont remplacé <code>doctrine:schema:update --force</code> comme pratique
+  standard : <code>make:migration</code> puis <code>doctrine:migrations:migrate</code>.</p>
+
+  <h2 id="mapping">La mort de SensioFrameworkExtraBundle : MapEntity &amp; co</h2>
+  <p>Le bundle qui fournissait <code>@ParamConverter</code>, <code>@Cache</code>,
+  <code>@Security</code>, <code>@Template</code> est <strong>abandonné</strong> : tout (sauf
+  <code>@Template</code>, volontairement) a été réintégré au framework sous forme d'attributs, en mieux
+  typé :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Attribut (core)</th><th>Depuis</th><th>Rôle</th></tr></thead>
+    <tbody>
+      <tr><td><code>#[MapEntity]</code></td><td>6.2</td><td>Ex-ParamConverter : charge une entité depuis les paramètres de route</td></tr>
+      <tr><td><code>#[MapRequestPayload]</code></td><td>6.3</td><td>Désérialise + valide le corps JSON dans un DTO</td></tr>
+      <tr><td><code>#[MapQueryString]</code></td><td>6.3</td><td>Mappe toute la query string dans un DTO</td></tr>
+      <tr><td><code>#[MapQueryParameter]</code></td><td>6.3</td><td>Mappe UN paramètre de query string (avec cast et validation)</td></tr>
+      <tr><td><code>#[MapUploadedFile]</code></td><td>7.1</td><td>Mappe + valide un fichier uploadé</td></tr>
+      <tr><td><code>#[Cache]</code></td><td>6.2</td><td>Ex-@Cache : en-têtes de cache HTTP</td></tr>
+      <tr><td><code>#[IsGranted]</code></td><td>6.2</td><td>Ex-@Security/@IsGranted (thème 05)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c">// L'entité est chargée automatiquement ; slug != id ? #[MapEntity] précise :</span>
+#[Route('/blog/{slug}')]
+public function show(#[MapEntity(mapping: ['slug' =&gt; 'slug'])] Post $post): Response { }
+
+<span class="c">// API JSON : le body est désérialisé, validé (contraintes du DTO), erreurs 422 automatiques</span>
+final readonly class CreatePostInput
+{
+    public function __construct(
+        #[Assert\NotBlank] #[Assert\Length(max: 255)] public string $title,
+        #[Assert\NotBlank] public string $content,
+    ) {}
+}
+
+#[Route('/api/posts', methods: ['POST'])]
+public function create(#[MapRequestPayload] CreatePostInput $input): JsonResponse { }
+
+<span class="c">// Query string typée et validée</span>
+#[Route('/blog')]
+public function list(
+    #[MapQueryParameter] int $page = 1,
+    #[MapQueryParameter] ?string $q = null,
+): Response { }</code></pre>
+
+  <div class="tip">
+    <strong>Le pattern 2026 pour une API :</strong> DTO <code>readonly</code> + promotion de constructeur
+    + contraintes de validation en attributs + <code>#[MapRequestPayload]</code>. Plus besoin d'écrire
+    <code>$serializer-&gt;deserialize()</code> ni <code>$validator-&gt;validate()</code> dans le
+    contrôleur — ni de FOSRestBundle, abandonné lui aussi. Pour les API complètes, l'écosystème s'est
+    standardisé sur <a href="https://api-platform.com">API Platform</a>.
+  </div>
+
+  <h2 id="resolvers">Les value resolvers : l'extensibilité derrière la magie</h2>
+  <p>Tous ces mappings reposent sur les <strong>value resolvers</strong> (ex-« argument resolvers »,
+  4.0+) : une chaîne de services qui savent produire la valeur d'un argument d'action. Tu peux écrire
+  le tien :</p>
+  <pre><code>use Symfony\Component\HttpKernel\Attribute\AsTargetedValueResolver;
+
+#[AsTargetedValueResolver('current_cart')]
+final class CurrentCartResolver implements ValueResolverInterface
+{
+    public function resolve(Request $request, ArgumentMetadata $argument): iterable
+    {
+        <span class="c">// lit la session / le cookie et retourne [$cart]</span>
+    }
+}
+
+<span class="c">// Usage ciblé (recommandé — pas de résolution "surprise") :</span>
+public function checkout(#[ValueResolver('current_cart')] Cart $cart): Response { }</code></pre>
+
+  <h2 id="forms">Et les formulaires ?</h2>
+  <p>Bonne nouvelle : le composant Form est celui qui a le moins changé. Les types FQCN
+  (<code>TextType::class</code>) que tu utilisais en 3.x sont toujours la norme, <code>handleRequest()</code>
+  et <code>createView()</code> aussi. Les vraies nouveautés :</p>
+  <ul>
+    <li><code>$this-&gt;render()</code> renvoie automatiquement un statut <strong>422</strong> quand le
+    formulaire soumis est invalide (comportement intégré depuis 6.2 — important pour Turbo, thème 07).</li>
+    <li>Les contraintes de validation s'écrivent en attributs sur l'entité/le DTO
+    (<code>#[Assert\NotBlank]</code>).</li>
+    <li>Symfony 8.0 introduit <strong>FormFlow</strong>, un composant de formulaires multi-étapes
+    (wizards) intégré (thème 06).</li>
+    <li>Les thèmes de formulaire Bootstrap 5 / Tailwind sont fournis.</li>
+  </ul>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Convertir un contrôleur Symfony 3</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Modernise ce contrôleur (annotations, Action, get(), ParamConverter implicite) :</p>
+      <pre><code>/**
+ * @Route("/product/{id}", name="product_show")
+ */
+public function showAction(Product $product)
+{
+    $stats = $this-&gt;get('app.stats_collector');
+    $stats-&gt;hit('product', $product-&gt;getId());
+
+    return $this-&gt;render('product/show.html.twig', ['product' =&gt; $product]);
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>#[Route('/product/{id}', name: 'product_show', requirements: ['id' =&gt; Requirement::DIGITS])]
+public function show(Product $product, StatsCollector $stats): Response
+{
+    $stats-&gt;hit('product', $product-&gt;getId());
+
+    return $this-&gt;render('product/show.html.twig', ['product' =&gt; $product]);
+}</code></pre>
+        <p>Changements : attribut natif, plus de suffixe <code>Action</code>, type de retour
+        <code>Response</code> obligatoire (Symfony 6+ : signatures typées),
+        <code>$this-&gt;get()</code> remplacé par l'injection en argument d'action. Le chargement
+        d'entité par <code>{id}</code> fonctionne toujours implicitement — <code>#[MapEntity]</code>
+        n'est requis que pour les cas non triviaux.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Endpoint API sans serializer manuel</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée <code>POST /api/feedback</code> qui accepte <code>{"email": "...", "message": "...", "rating": 1-5}</code>,
+      valide (email valide, message non vide, rating entre 1 et 5) et renvoie 201 — sans jamais appeler
+      toi-même le Serializer ni le Validator. Teste le cas invalide avec <code>curl</code> : que reçois-tu ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>final readonly class FeedbackInput
+{
+    public function __construct(
+        #[Assert\NotBlank] #[Assert\Email] public string $email,
+        #[Assert\NotBlank] public string $message,
+        #[Assert\Range(min: 1, max: 5)] public int $rating,
+    ) {}
+}
+
+#[Route('/api/feedback', methods: ['POST'], format: 'json')]
+public function feedback(#[MapRequestPayload] FeedbackInput $input): JsonResponse
+{
+    <span class="c">// $input est garanti valide ici</span>
+    return $this-&gt;json(['status' =&gt; 'ok'], Response::HTTP_CREATED);
+}</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">curl</span> -X POST https://127.0.0.1:8000/api/feedback \
+    -H 'Content-Type: application/json' -d '{"email":"nope","message":"","rating":9}'
+<span class="c"># → HTTP 422 avec un corps JSON "violations" au format RFC 7807 (application/problem+json)</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Entité moderne de A à Z</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Avec MakerBundle, génère une entité <code>Book</code> (title string, pages int, publishedAt
+      datetime_immutable), crée la migration et applique-la. Observe le code généré : quelles différences
+      avec tes entités 3.x ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">bin/console</span> make:entity Book       <span class="c"># interactif : ajoute les champs</span>
+<span class="p">$</span> <span class="k">bin/console</span> make:migration
+<span class="p">$</span> <span class="k">bin/console</span> doctrine:migrations:migrate</code></pre>
+        <p>Différences : attributs <code>#[ORM\...]</code> au lieu d'annotations ; propriétés typées
+        nullables initialisées à <code>null</code> ; <code>DateTimeImmutable</code> par défaut ;
+        getters/setters typés avec retours fluides <code>static</code> ; le repository est généré
+        d'office et référencé dans <code>#[ORM\Entity(repositoryClass:)]</code>. Et le workflow
+        migrations remplace <code>schema:update --force</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Value resolver maison</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris un resolver ciblé qui injecte la locale préférée du visiteur sous forme d'un enum
+      <code>SupportedLocale: string { case Fr = 'fr'; case En = 'en'; }</code>, à partir de l'en-tête
+      <code>Accept-Language</code>, avec <code>Fr</code> en repli.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>#[AsTargetedValueResolver('preferred_locale')]
+final class PreferredLocaleResolver implements ValueResolverInterface
+{
+    public function resolve(Request $request, ArgumentMetadata $argument): iterable
+    {
+        if (SupportedLocale::class !== $argument-&gt;getType()) {
+            return [];
+        }
+        $lang = substr((string) $request-&gt;getPreferredLanguage(['fr', 'en']), 0, 2);
+
+        return [SupportedLocale::tryFrom($lang) ?? SupportedLocale::Fr];
+    }
+}
+
+<span class="c">// Dans l'action :</span>
+public function home(#[ValueResolver('preferred_locale')] SupportedLocale $locale): Response { }</code></pre>
+        <p>Grâce à <code>autoconfigure</code>, l'attribut <code>#[AsTargetedValueResolver]</code>
+        suffit — aucun YAML. Un resolver <em>non ciblé</em> (tag simple) s'appliquerait à toutes les
+        actions, à éviter sauf besoin global.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/routing.html">Routing</a> — #[Route], requirements, priorités, localisation</li>
+    <li><a href="https://symfony.com/doc/current/controller.html">Controller</a> — AbstractController, MapRequestPayload, MapQueryParameter</li>
+    <li><a href="https://symfony.com/doc/current/reference/attributes.html">Symfony Attributes Overview</a></li>
+    <li><a href="https://symfonycasts.com/screencast/symfony6-upgrade/annotations-to-attributes">SymfonyCasts — Annotations to Attributes</a></li>
+    <li><a href="https://symfony.com/doc/current/controller/value_resolver.html">Extending Action Argument Resolving</a></li>
+  </ul>
+
+  <div class="pager">
+    <a href="03-conteneur-services.html"><span class="dir">← Thème précédent</span><span class="lbl">03 · Le conteneur moderne</span></a>
+    <a class="next" href="05-securite.html"><span class="dir">Thème suivant →</span><span class="lbl">05 · Le nouveau système de sécurité</span></a>
+  </div>
+
+</div>
+</body>
+</html>

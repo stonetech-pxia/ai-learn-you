@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · Migrer une appli 3.4 → aujourd'hui — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 08 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 08</span>
+    <h1>Migrer une appli 3.4 → aujourd'hui</h1>
+    <p class="lead">La théorie des thèmes précédents devient un plan de bataille. La bonne nouvelle :
+    grâce au chemin de migration continu (thème 01), une migration Symfony n'est plus un big-bang mais
+    une série d'étapes mécaniques, largement automatisables. La mauvaise : de 3.4 à 8, il y a quatre
+    marches, et tes dépendances tierces sont souvent le vrai problème.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#strategie">La stratégie : LTS par LTS</a></li>
+      <li><a href="#outillage">L'outillage</a></li>
+      <li><a href="#etape0">Étape 0 : sécuriser le terrain</a></li>
+      <li><a href="#marche1">Marche 1 : 3.4 → 4.4 (Flex)</a></li>
+      <li><a href="#marche2">Marche 2 : 4.4 → 5.4</a></li>
+      <li><a href="#marche3">Marche 3 : 5.4 → 6.4 (PHP 8)</a></li>
+      <li><a href="#marche4">Marche 4 : 6.4 → 7.4 / 8</a></li>
+      <li><a href="#pieges">Les pièges classiques</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="strategie">La stratégie : LTS par LTS, jamais deux majeures d'un coup</h2>
+  <p>Le cycle est toujours le même, répété à chaque marche :</p>
+  <pre><code>┌────────────────────────────────────────────────────────────────┐
+│ 1. Monter à la DERNIÈRE MINEURE de la branche (ex. 4.0 → 4.4)  │
+│ 2. Mettre à jour PHP si la marche suivante l'exige             │
+│ 3. Faire taire TOUTES les dépréciations (outillage ci-dessous) │
+│ 4. Bump de la majeure dans composer.json (4.4 → 5.0…5.4)       │
+│ 5. Lire UPGRADE-X.0.md pour les cas résiduels, tester, livrer  │
+└────────────────────────────────────────────────────────────────┘
+        3.4 ──▶ 4.4 ──▶ 5.4 ──▶ 6.4 ──▶ 7.4 ──▶ (8.x)</code></pre>
+  <ul>
+    <li><strong>Livre chaque marche en production</strong> avant d'attaquer la suivante. Une migration
+    qui vit 6 mois dans une branche meurt dans cette branche.</li>
+    <li>Chaque LTS est une position tenable : si le budget s'arrête, tu es sur une version supportée.</li>
+    <li>Les mineures intermédiaires (5.0 → 5.1 → …) passent généralement d'un simple
+    <code>composer update</code> — c'est la montée de majeure + la chasse aux dépréciations qui coûtent.</li>
+  </ul>
+
+  <h2 id="outillage">L'outillage</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Outil</th><th>Rôle</th></tr></thead>
+    <tbody>
+      <tr><td><code>symfony/phpunit-bridge</code></td><td>Rapport de dépréciations à la fin de chaque run de tests — ton tableau de bord de migration</td></tr>
+      <tr><td>Profiler / <code>var/log/dev.log</code></td><td>Dépréciations déclenchées en naviguant dans l'appli (couvre ce que les tests ne couvrent pas)</td></tr>
+      <tr><td>Fichiers <code>UPGRADE-X.Y.md</code></td><td>Dans le dépôt symfony/symfony : chaque changement, avec le remplacement</td></tr>
+      <tr><td><strong>Rector</strong> + <code>rector-symfony</code></td><td>Réécriture automatique du code : annotations→attributs, Guard→authenticator, signatures typées…</td></tr>
+      <tr><td><code>composer recipes:update</code></td><td>Diff et mise à jour des fichiers de config générés par les recettes Flex</td></tr>
+      <tr><td><code>bin/console lint:container / lint:twig / lint:yaml / doctrine:schema:validate</code></td><td>Vérifications statiques rapides après chaque étape</td></tr>
+      <tr><td>PHPStan + <code>phpstan-symfony</code></td><td>Détecte les appels à des API disparues avant même d'exécuter</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <pre><code><span class="c"># Le rapport phpunit-bridge, ta boussole :</span>
+<span class="p">$</span> <span class="k">composer require</span> --dev symfony/phpunit-bridge
+<span class="p">$</span> <span class="k">vendor/bin/simple-phpunit</span>
+<span class="o">Remaining direct deprecation notices (12)</span>
+  3x: The "Symfony\Component\Security\Guard\..." class is deprecated...
+    2x in LoginFormAuthenticatorTest::testLogin
+<span class="c"># Direct = ton code (à corriger). Indirect = tes vendors (à mettre à jour).</span>
+
+<span class="c"># Rector : l'artillerie</span>
+<span class="p">$</span> <span class="k">composer require</span> --dev rector/rector
+<span class="c"># rector.php :</span>
+return RectorConfig::configure()
+    -&gt;withPaths([__DIR__.'/src'])
+    -&gt;withSets([
+        SymfonySetList::SYMFONY_64,
+        SymfonySetList::ANNOTATIONS_TO_ATTRIBUTES,
+        DoctrineSetList::ANNOTATIONS_TO_ATTRIBUTES,
+    ]);
+<span class="p">$</span> <span class="k">vendor/bin/rector</span> --dry-run     <span class="c"># toujours inspecter le diff avant</span></code></pre>
+
+  <h2 id="etape0">Étape 0 : sécuriser le terrain</h2>
+  <ul>
+    <li><strong>Des tests, au moins de fumée.</strong> Sans filet, écris d'abord quelques smoke tests :
+    un test qui visite chaque URL importante et vérifie le code 200 rembourse son coût dès la première
+    marche.</li>
+    <li><strong>Inventaire des dépendances.</strong> <code>composer outdated --direct</code> et pour
+    chaque bundle tiers : existe-t-il encore ? supporte-t-il la cible ? (voir les pièges plus bas).</li>
+    <li><strong>PHP d'abord, dans les limites de la branche.</strong> Symfony 3.4 tourne jusqu'à
+    PHP 7.4 : monter PHP au maximum supporté <em>avant</em> de toucher au framework isole les deux
+    chantiers.</li>
+    <li><strong>CI qui exécute tests + linters</strong> à chaque commit de la migration.</li>
+  </ul>
+
+  <h2 id="marche1">Marche 1 : 3.4 → 4.4 — la « flex-ification »</h2>
+  <p>La plus grosse marche, car elle change la <em>structure</em> (thème 02). L'approche éprouvée
+  (guide officiel « Upgrading Existing Applications to Flex ») :</p>
+  <ol>
+    <li>Sur Symfony 3.4 : élimine les dépréciations signalées (le pont PHPUnit existe depuis cette époque).</li>
+    <li>Installe Flex et migre la structure <strong>à version constante</strong> :
+    <code>config/</code>, <code>public/index.php</code>, <code>.env</code>, suppression d'AppBundle
+    (namespace <code>App\</code>, PSR-4). Astuce : générer un projet 4.4 vierge à côté et transplanter
+    ton code dedans est souvent plus rapide que transformer l'ancien.</li>
+    <li>Active <code>autowire: true</code> / <code>autoconfigure: true</code> et supprime les
+    définitions de services devenues inutiles (thème 03). Les contrôleurs passent sur
+    <code>AbstractController</code>, les <code>$this-&gt;get()</code> deviennent des injections.</li>
+    <li>Bump vers 4.4, remplace SensioGeneratorBundle par MakerBundle.</li>
+  </ol>
+
+  <h2 id="marche2">Marche 2 : 4.4 → 5.4 — le grand nettoyage</h2>
+  <ul>
+    <li>Renommages mécaniques : <code>encoders</code> → <code>password_hashers</code>,
+    <code>getUsername()</code> → <code>getUserIdentifier()</code>, <code>anonymous</code> →
+    <code>lazy</code> (thème 05) — Rector fait l'essentiel.</li>
+    <li><strong>SwiftMailer → Mailer</strong> : c'est le bon moment, SwiftMailerBundle s'arrête ici
+    (thème 06).</li>
+    <li>Bascule les Guard authenticators vers le nouveau système
+    (<code>enable_authenticator_manager: true</code> en 5.4).</li>
+    <li>Requiert PHP ≥ 7.2.5 seulement — mais vise PHP 8.1 dès maintenant si tes vendors suivent,
+    pour préparer la marche 3.</li>
+  </ul>
+
+  <h2 id="marche3">Marche 3 : 5.4 → 6.4 — PHP 8 et les attributs</h2>
+  <ul>
+    <li><strong>PHP ≥ 8.1 obligatoire.</strong> Migre PHP sur la 5.4 (elle le supporte), stabilise,
+    puis bump Symfony.</li>
+    <li><strong>Annotations → attributs</strong> pour les routes ET Doctrine
+    (<code>Rector : ANNOTATIONS_TO_ATTRIBUTES</code>), car la marche suivante supprime le support.</li>
+    <li><strong>Types natifs</strong> : Symfony 6 type toutes ses signatures ; tes classes qui
+    étendent/implémentent le framework doivent ajouter les types (Rector s'en charge aussi).</li>
+    <li>Retire SensioFrameworkExtraBundle : <code>@ParamConverter</code> → <code>#[MapEntity]</code>
+    (thème 04).</li>
+    <li>Guard n'existe plus : la bascule sécurité de la marche 2 doit être terminée.</li>
+  </ul>
+
+  <h2 id="marche4">Marche 4 : 6.4 → 7.4 / 8 — la plus douce</h2>
+  <ul>
+    <li>PHP ≥ 8.2 (8.4 pour viser la branche 8). Chasse aux dépréciations 6.4, bump 7.0, puis remonte
+    les mineures jusqu'à 7.4.</li>
+    <li>Doctrine ORM 2 → 3 souvent couplé à cette marche (annotations supprimées côté Doctrine aussi).</li>
+    <li>7.4 → 8.0 : quasi gratuite si 7.4 est propre (aucune dépréciation dans la 8.0 — thème 01) ;
+    l'essentiel du travail est la montée PHP 8.4 et l'abandon du XML de config.</li>
+  </ul>
+
+  <h2 id="pieges">Les pièges classiques</h2>
+  <div class="warn">
+    <strong>Le framework n'est presque jamais le problème — tes bundles tiers, si.</strong>
+    <ul>
+      <li><strong>FOSUserBundle</strong> : abandonné. Remplacement : <code>make:user</code> +
+      <code>make:registration-form</code> + <code>symfonycasts/reset-password-bundle</code> +
+      <code>symfonycasts/verify-email-bundle</code>.</li>
+      <li><strong>FOSRestBundle</strong> : en fin de vie → attributs core (<code>#[MapRequestPayload]</code>)
+      ou API Platform.</li>
+      <li><strong>JMSSerializerBundle</strong> : souvent remplaçable par le Serializer core, devenu très
+      capable.</li>
+      <li><strong>KnpPaginator, LiipImagine…</strong> : vivants, mais vérifie la compatibilité de
+      <em>ta</em> version.</li>
+      <li>Bundle interne d'entreprise : c'est toi le mainteneur — budget à prévoir.</li>
+    </ul>
+  </div>
+  <ul>
+    <li><strong>Les dépréciations « indirectes »</strong> (déclenchées par les vendors) ne te bloquent
+    pas : configure <code>SYMFONY_DEPRECATIONS_HELPER</code> (ex. <code>max[direct]=0</code>) pour
+    échouer uniquement sur les tiennes.</li>
+    <li><strong>La config des recettes dérive</strong> : après chaque marche,
+    <code>composer recipes:update</code> paquet par paquet, en lisant les diffs.</li>
+    <li><strong>Ne modernise pas tout en même temps.</strong> Migrer ≠ refactorer : la marche livre une
+    appli identique sur une version supérieure. Les Live Components attendront.</li>
+    <li><strong>jQuery/Assetic du legacy frontend</strong> : garde le frontend tel quel jusqu'à la fin
+    de la migration backend, puis traite-le comme un projet séparé (thème 07).</li>
+  </ul>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Lire un rapport de dépréciations</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Dans n'importe quel projet avec tests : installe le pont PHPUnit, lance les tests, et explique
+      la différence entre les sections « direct », « indirect » et « legacy » du rapport. Laquelle
+      bloque une montée de majeure ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p><strong>Direct</strong> : la dépréciation est déclenchée par <em>ton</em> code — c'est ta
+        liste de travail, elle doit tomber à zéro avant le bump. <strong>Indirect</strong> : déclenchée
+        par un vendor — se règle en mettant à jour le vendor, pas en touchant ton code.
+        <strong>Legacy</strong> : déclenchée par des tests marqués <code>@group legacy</code> (qui
+        testent volontairement du code déprécié). Seules les directes te bloquent ;
+        <code>SYMFONY_DEPRECATIONS_HELPER='max[direct]=0'</code> dans <code>phpunit.xml.dist</code>
+        transforme cette règle en garde-fou CI.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Rector en dry-run</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée un fichier avec ce code « ancien style » dans un projet moderne, configure Rector avec les
+      sets Symfony et observe ce qu'il propose en <code>--dry-run</code> :</p>
+      <pre><code>/**
+ * @Route("/legacy/{id}", name="legacy_show")
+ */
+public function showAction($id)
+{
+    $item = $this-&gt;getDoctrine()-&gt;getRepository(Item::class)-&gt;find($id);
+    <span class="c">// …</span>
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c"># rector.php</span>
+return RectorConfig::configure()
+    -&gt;withPaths([__DIR__.'/src'])
+    -&gt;withSets([
+        SymfonySetList::ANNOTATIONS_TO_ATTRIBUTES,
+        SymfonySetList::SYMFONY_64,
+    ]);</code></pre>
+        <p>Rector propose : <code>@Route</code> → <code>#[Route]</code>, et le remplacement de
+        <code>getDoctrine()</code> (retiré d'AbstractController en 6.0) par l'injection de
+        <code>ManagerRegistry</code> ou du repository. Le renommage <code>showAction</code> →
+        <code>show</code> et l'ajout du type de retour <code>Response</code> relèvent d'autres règles
+        (<code>withTypeCoverageLevel()</code>) — Rector ne fait bien que ce qu'on lui demande
+        explicitement, d'où l'importance du dry-run.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Auditer un composer.json de 2017</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Voici les dépendances d'une appli 3.4 réelle. Classe-les en trois catégories : (a) migration
+      automatique/triviale, (b) remplacement nécessaire, (c) point dur à budgéter.</p>
+      <pre><code>"require": {
+    "php": ">=5.6",
+    "symfony/symfony": "3.4.*",
+    "doctrine/orm": "^2.5",
+    "friendsofsymfony/user-bundle": "~2.0",
+    "friendsofsymfony/rest-bundle": "^2.1",
+    "jms/serializer-bundle": "^2.0",
+    "knplabs/knp-paginator-bundle": "^2.7",
+    "swiftmailer/swiftmailer": "^6.0",
+    "sensio/framework-extra-bundle": "^5.0",
+    "twig/twig": "^1.0||^2.0"
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p><strong>(a) Trivial :</strong> <code>symfony/symfony</code> (le méta-paquet s'éclate en
+        paquets individuels lors du passage à Flex — géré par le guide officiel) ;
+        <code>twig</code> (v3 quasi compatible v2) ; <code>knp-paginator-bundle</code> (maintenu, monter
+        de version) ; <code>doctrine/orm</code> 2.x tient jusqu'à la marche 3 (attributs dispo dès
+        2.9), ORM 3 en fin de parcours.</p>
+        <p><strong>(b) Remplacement :</strong> <code>swiftmailer</code> → symfony/mailer (marche 2) ;
+        <code>sensio/framework-extra-bundle</code> → attributs core (marche 3) ;
+        <code>jms/serializer-bundle</code> → Serializer core (audit des usages : groupes, exclusions —
+        le core sait presque tout faire).</p>
+        <p><strong>(c) Points durs :</strong> <code>fos/user-bundle</code> — abandonné, touche à la
+        sécurité ET au modèle User : à remplacer tôt (make:user + reset-password-bundle), c'est souvent
+        le chantier le plus long ; <code>fos/rest-bundle</code> — chaque contrôleur REST est à réécrire
+        (MapRequestPayload ou API Platform) : à chiffrer endpoint par endpoint. Et
+        <code>php &gt;=5.6</code> : la toute première étape est PHP 7.4 sur la 3.4.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/setup/upgrade_major.html">Upgrading a Major Version</a> — la méthode officielle</li>
+    <li><a href="https://symfony.com/doc/current/setup/flex.html">Upgrading Existing Applications to Symfony Flex</a> — la marche 3.4 → 4</li>
+    <li><a href="https://github.com/rectorphp/rector-symfony">rectorphp/rector-symfony</a> — les sets de migration</li>
+    <li><a href="https://symfonycasts.com/screencast/symfony6-upgrade/rector">SymfonyCasts — Automating Upgrades with Rector</a></li>
+    <li><a href="https://accesto.com/blog/mastering-the-symfony-upgrade/">Mastering the Symfony Upgrade (Accesto)</a></li>
+    <li><a href="https://github.com/symfony/symfony/blob/7.4/UPGRADE-7.0.md">Les fichiers UPGRADE-X.md</a> dans symfony/symfony</li>
+  </ul>
+
+  <div class="pager">
+    <a href="07-frontend.html"><span class="dir">← Thème précédent</span><span class="lbl">07 · Frontend : d'Assetic à Symfony UX</span></a>
+    <a class="next" href="index.html"><span class="dir">Terminé 🎉</span><span class="lbl">Retour au sommaire</span></a>
+  </div>
+
+</div>
+</body>
+</html>

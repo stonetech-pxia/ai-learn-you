@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Panorama 2017 → 2026 — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 01 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 01</span>
+    <h1>Panorama 2017 → 2026</h1>
+    <p class="lead">Neuf ans de versions en une page : la chronologie, ce que la politique de release
+    garantit (et c'est ta meilleure alliée pour migrer), et la carte des grands chantiers que les
+    thèmes suivants détaillent un par un.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#chronologie">La chronologie des versions</a></li>
+      <li><a href="#release-process">Le processus de release (inchangé, et c'est une force)</a></li>
+      <li><a href="#deprecations">La promesse des dépréciations</a></li>
+      <li><a href="#php">Le grand bond de PHP</a></li>
+      <li><a href="#carte">La carte des grands chantiers</a></li>
+      <li><a href="#disparus">Le cimetière : ce qui a disparu</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="chronologie">La chronologie des versions</h2>
+  <p>Tu t'es arrêté vers Symfony 3 (2015–2017). Voici tout ce qui est sorti depuis. Retiens la règle
+  que tu connaissais déjà : <strong>la X.4 est toujours la LTS</strong>, et une majeure sort tous les
+  deux ans en novembre.</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Version</th><th>Sortie</th><th>PHP min.</th><th>Événement marquant</th></tr></thead>
+    <tbody>
+      <tr><td><strong>3.4</strong> (LTS)</td><td>nov. 2017</td><td>5.5.9</td><td>Dernière 3.x — sortie <em>le même jour</em> que la 4.0</td></tr>
+      <tr><td><strong>4.0</strong></td><td>nov. 2017</td><td>7.1</td><td><strong>Symfony Flex</strong>, nouvelle arborescence, autowiring par défaut, fin d'AppBundle</td></tr>
+      <tr><td>4.1 → 4.3</td><td>2018–2019</td><td>7.1</td><td>Messenger (4.1), Mailer + HttpClient (4.3)</td></tr>
+      <tr><td><strong>4.4</strong> (LTS)</td><td>nov. 2019</td><td>7.1</td><td>Secrets vault, ErrorHandler</td></tr>
+      <tr><td><strong>5.0</strong></td><td>nov. 2019</td><td>7.2.5</td><td>Notifier, composant String ; suppression du code déprécié en 4.x</td></tr>
+      <tr><td>5.1 → 5.3</td><td>2020–2021</td><td>7.2.5</td><td>Nouveau système de sécurité (expérimental 5.1, stable 5.3), Uid, RateLimiter, Runtime</td></tr>
+      <tr><td><strong>5.4</strong> (LTS)</td><td>nov. 2021</td><td>7.2.5</td><td>Jumelle fonctionnelle de la 6.0</td></tr>
+      <tr><td><strong>6.0</strong></td><td>nov. 2021</td><td>8.0.2</td><td>PHP 8 obligatoire : attributs partout, types natifs sur toutes les signatures</td></tr>
+      <tr><td>6.1 → 6.3</td><td>2022–2023</td><td>8.1</td><td>Clock, Scheduler, AssetMapper, Webhook, #[MapEntity] &amp; co</td></tr>
+      <tr><td><strong>6.4</strong> (LTS)</td><td>nov. 2023</td><td>8.1</td><td>Encore maintenue jusqu'en nov. 2026 (sécurité 2027)</td></tr>
+      <tr><td><strong>7.0</strong></td><td>nov. 2023</td><td>8.2</td><td>Fin définitive des annotations Doctrine dans le routing, code 100 % typé</td></tr>
+      <tr><td>7.1 → 7.3</td><td>2024–2025</td><td>8.2</td><td>TypeInfo, Emoji, JsonPath, ObjectMapper (expérimentaux), commandes invokables</td></tr>
+      <tr><td><strong>7.4</strong> (LTS)</td><td>nov. 2025</td><td>8.2</td><td>LTS actuelle — bug fixes jusqu'en nov. 2028, sécurité nov. 2029</td></tr>
+      <tr><td><strong>8.0</strong></td><td>nov. 2025</td><td><strong>8.4</strong></td><td>FormFlow, JsonStreamer/ObjectMapper stables, fin du XML pour la config</td></tr>
+      <tr><td><strong>8.1</strong></td><td>mai 2026</td><td>8.4</td><td><strong>Version stable actuelle</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note">
+    <strong>3.4 et 4.0 sont sorties le même jour, avec les mêmes fonctionnalités.</strong> C'est la
+    clé du modèle : une version X.4 (LTS) et la (X+1).0 sont identiques, à un détail près — la X.4
+    contient <em>en plus</em> tout le code déprécié, la (X+1).0 l'a supprimé. Migrer de 6.4 vers 7.0
+    n'apporte <em>aucune</em> nouveauté : ça retire juste le filet. Idem pour 7.4 → 8.0.
+  </div>
+
+  <h2 id="release-process">Le processus de release : rien n'a changé, tout est plus prévisible</h2>
+  <p>Le calendrier que tu connaissais s'est rigidifié, et c'est une bonne nouvelle :</p>
+  <ul>
+    <li>Une <strong>mineure tous les 6 mois</strong> : mai et novembre, à date quasi fixe.</li>
+    <li>Une <strong>majeure tous les 2 ans</strong> (années impaires, en novembre).</li>
+    <li>Exactement <strong>5 mineures par branche</strong> (X.0 à X.4), la X.4 est la LTS
+    (3 ans de bug fixes, 4 ans de correctifs de sécurité).</li>
+    <li>Les mineures standard ne sont maintenues que 8 mois — on ne « campe » plus sur une 6.2.</li>
+  </ul>
+  <p>Conséquence pratique : les équipes choisissent entre deux stratégies. Soit <strong>suivre les
+  mineures</strong> (upgrade tous les 6 mois, indolore), soit <strong>sauter de LTS en LTS</strong>
+  (tous les 2 ans, plus de travail d'un coup). Le thème 08 s'appuie entièrement sur ce modèle.</p>
+
+  <h2 id="deprecations">La promesse des dépréciations : le chemin de migration continu</h2>
+  <p>C'est LE changement culturel depuis ton époque. La migration 2.x → 3.x avait été douloureuse ;
+  depuis, Symfony s'est imposé une règle stricte, le <em>continuous upgrade path</em> :</p>
+  <ul>
+    <li>Aucune rupture de compatibilité <strong>à l'intérieur d'une branche majeure</strong>.</li>
+    <li>Tout changement cassant est d'abord introduit comme <strong>dépréciation</strong> : l'ancien
+    comportement continue de fonctionner et déclenche un <code>E_USER_DEPRECATED</code> silencieux.</li>
+    <li>La majeure suivante ne fait que <strong>supprimer</strong> ce qui était déprécié.</li>
+  </ul>
+  <pre><code><span class="c"># Le contrat, en une équation :</span>
+code sans aucune dépréciation sur 6.4  ==  code qui tourne sur 7.0
+
+<span class="c"># D'où la méthode de migration universelle :</span>
+1. monter sur la dernière mineure de ta branche (ex. 6.4)
+2. faire taire toutes les dépréciations (profiler, logs, phpunit-bridge)
+3. bump de la majeure dans composer.json — il ne se passe (presque) rien</code></pre>
+
+  <div class="tip">
+    <strong>Symfony 8.0 ne contient aucune dépréciation.</strong> Fait rare : la 8.0 est sortie sans
+    déprécier quoi que ce soit. Une appli 7.4 propre passe en 8.0 en changeant les contraintes Composer
+    (si PHP 8.4 est là). La vraie marche, c'est PHP, pas Symfony.
+  </div>
+
+  <h2 id="php">Le grand bond de PHP</h2>
+  <p>Symfony 3 tournait sur PHP 5.5. Symfony 8 exige PHP 8.4. Entre les deux, le langage a plus changé
+  que le framework, et Symfony moderne est écrit <em>dans</em> ce nouveau PHP :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Apport PHP</th><th>Version</th><th>Impact dans Symfony</th></tr></thead>
+    <tbody>
+      <tr><td>Types de retour, types nullables</td><td>7.0/7.1</td><td>Symfony 6+ : <em>toutes</em> les signatures sont typées ; tes overrides doivent l'être aussi</td></tr>
+      <tr><td>Propriétés typées</td><td>7.4</td><td>Entités Doctrine sans docblocks</td></tr>
+      <tr><td><strong>Attributs</strong> <code>#[...]</code></td><td>8.0</td><td>Remplacent <em>toutes</em> les annotations : routes, Doctrine, sécurité, DI… (thème 04)</td></tr>
+      <tr><td>Promotion de constructeur</td><td>8.0</td><td>Services et entités ultra-compacts</td></tr>
+      <tr><td>Enums</td><td>8.1</td><td>Routing requirements, workflow places, config</td></tr>
+      <tr><td><code>readonly</code></td><td>8.1/8.2</td><td>DTO immuables pour <code>#[MapRequestPayload]</code>, messages Messenger</td></tr>
+      <tr><td>Hooks de propriétés, visibilité asymétrique</td><td>8.4</td><td>Utilisés dans le cœur de Symfony 8</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c">// Un service Symfony 3 (2016)…</span>
+class SignupManager
+{
+    private $mailer;
+    private $repository;
+
+    public function __construct(\Swift_Mailer $mailer, UserRepository $repository)
+    {
+        $this-&gt;mailer = $mailer;
+        $this-&gt;repository = $repository;
+    }
+}
+
+<span class="c">// …et son équivalent 2026 : promotion de constructeur + readonly, zéro config YAML (thème 03)</span>
+final class SignupManager
+{
+    public function __construct(
+        private readonly MailerInterface $mailer,
+        private readonly UserRepository $repository,
+    ) {}
+}</code></pre>
+
+  <h2 id="carte">La carte des grands chantiers</h2>
+  <p>Tout ce qui a changé se regroupe en six chantiers — un par thème de ce guide :</p>
+  <ul>
+    <li><strong>Structure &amp; config (thème 02).</strong> Flex et ses recettes ont tué AppBundle,
+    <code>app/config</code> et <code>parameters.yml</code> au profit de <code>config/</code>, des
+    fichiers <code>.env</code> et du vault de secrets.</li>
+    <li><strong>Conteneur (thème 03).</strong> L'autowiring strict est devenu le mode par défaut : on
+    n'écrit presque plus de définition de service. L'injection se pilote par attributs PHP.</li>
+    <li><strong>HTTP &amp; attributs (thème 04).</strong> Les annotations sont mortes ; les attributs
+    natifs font le routing, le mapping Doctrine et l'injection de la requête dans des DTO.</li>
+    <li><strong>Sécurité (thème 05).</strong> Le système d'authentification a été réécrit :
+    Guard → authenticators + Passport. <code>security.yml</code> ne ressemble plus au tien.</li>
+    <li><strong>Composants (thème 06).</strong> SwiftMailer, Guzzle et les crons ont des remplaçants
+    maison : Mailer, HttpClient, Messenger, Scheduler…</li>
+    <li><strong>Frontend (thème 07).</strong> Assetic → Webpack Encore → AssetMapper (plus besoin de
+    Node), plus l'initiative Symfony UX (Stimulus, Turbo, Live Components).</li>
+  </ul>
+
+  <h2 id="disparus">Le cimetière : ce que tu connaissais et qui n'existe plus</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Symfony 3</th><th>Mort en</th><th>Remplacé par</th></tr></thead>
+    <tbody>
+      <tr><td><code>AppBundle</code> et les bundles applicatifs</td><td>4.0</td><td>Code directement dans <code>src/</code>, namespace <code>App\</code></td></tr>
+      <tr><td><code>app/config/*.yml</code>, <code>config_dev.yml</code></td><td>4.0</td><td><code>config/packages/</code> + <code>when@dev</code></td></tr>
+      <tr><td><code>parameters.yml</code> + incenteev-parameters</td><td>4.0</td><td>Variables d'environnement <code>.env</code> / secrets vault</td></tr>
+      <tr><td><code>web/app.php</code>, <code>app_dev.php</code></td><td>4.0</td><td><code>public/index.php</code> unique, env via <code>APP_ENV</code></td></tr>
+      <tr><td>SwiftMailer</td><td>dépr. 4.3, retiré 6.0*</td><td>symfony/mailer</td></tr>
+      <tr><td>Annotations (<code>@Route</code>, <code>@ORM\...</code>)</td><td>7.0 / Doctrine ORM 3</td><td>Attributs PHP 8 <code>#[Route]</code>, <code>#[ORM\Column]</code></td></tr>
+      <tr><td>Guard, encoders, <code>anonymous:</code></td><td>dépr. 5.3, retirés 6.0</td><td>Authenticators, password hashers, <code>PUBLIC_ACCESS</code></td></tr>
+      <tr><td>SensioFrameworkExtraBundle (<code>@ParamConverter</code>…)</td><td>abandonné (6.x)</td><td>Attributs intégrés au core : <code>#[MapEntity]</code> etc.</td></tr>
+      <tr><td>SensioGeneratorBundle (<code>generate:*</code>)</td><td>4.0</td><td>symfony/maker-bundle (<code>make:*</code>)</td></tr>
+      <tr><td>Assetic</td><td>4.0</td><td>Webpack Encore, puis AssetMapper (6.3+)</td></tr>
+      <tr><td><code>Controller</code> + <code>$this-&gt;get('service')</code></td><td>dépr. 4.2, retiré 5.0</td><td><code>AbstractController</code> + injection</td></tr>
+      <tr><td><code>getUsername()</code>, <code>getSalt()</code></td><td>dépr. 5.3, retirés 6.0</td><td><code>getUserIdentifier()</code>, hashers modernes</td></tr>
+      <tr><td>Config XML des applis</td><td>8.0</td><td>YAML ou PHP (fluent, avec autocomplétion)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p><em>* SwiftMailerBundle a cessé d'être maintenu avec Symfony 5.4 ; le paquet est archivé.</em></p>
+
+  <div class="warn">
+    <strong>Ne panique pas devant ce tableau.</strong> Chaque ligne a un chemin de migration documenté
+    et souvent automatisable (Rector, recettes Flex). Le thème 08 les met dans l'ordre. Et beaucoup de
+    choses n'ont <em>pas</em> changé : Twig, Doctrine (le cœur), les formulaires, les événements, la
+    console, le profiler — tes réflexes restent valables.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Objectif : reprendre contact avec l'écosystème 2026 sans encore toucher au code.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Créer ton premier projet 2026</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Installe le binaire <code>symfony</code> (symfony.com/download), crée un projet complet, lance
+      le serveur de dev et ouvre le profiler. Compare l'arborescence avec un projet Symfony 3 de mémoire :
+      note 5 différences.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">symfony</span> new demo --webapp     <span class="c"># --webapp = pack complet (Twig, Doctrine, sécurité…)</span>
+<span class="p">$</span> <span class="k">cd</span> demo
+<span class="p">$</span> <span class="k">symfony</span> serve -d              <span class="c"># serveur local avec HTTPS automatique</span>
+<span class="p">$</span> <span class="k">symfony</span> open:local</code></pre>
+        <p>Différences typiques : plus de <code>app/</code> ni <code>web/</code> (→ <code>config/</code>,
+        <code>public/</code>) ; plus d'<code>AppKernel.php</code> avec <code>registerBundles()</code>
+        (→ <code>src/Kernel.php</code> minuscule + <code>config/bundles.php</code>) ; un fichier
+        <code>.env</code> à la racine ; <code>bin/console</code> toujours là mais plus de
+        <code>parameters.yml</code> ; le code va directement dans <code>src/</code> sans bundle.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Lire le calendrier des releases</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Sans regarder la réponse : ton client veut démarrer un projet en septembre 2026 qui doit vivre
+      5 ans avec le minimum de maintenance. Quelle version choisis-tu, et quel est ton plan de mise à
+      jour ? Vérifie ensuite sur <code>symfony.com/releases</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>En septembre 2026, deux choix défendables : <strong>7.4 LTS</strong> (bug fixes jusqu'en
+        nov. 2028, sécurité nov. 2029) pour la stabilité maximale, ou <strong>8.1</strong> puis suivre
+        les mineures jusqu'à la <strong>8.4 LTS</strong> (nov. 2027, supportée jusqu'en 2030/2031).
+        Pour 5 ans avec peu de maintenance : démarrer en 8.1/8.2, monter chaque mineure jusqu'à se
+        poser sur la 8.4 LTS. Démarrer un projet neuf sur 6.4 serait une erreur : fin des bug fixes
+        nov. 2026.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Vérifier la promesse « X.4 == (X+1).0 »</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Dans ton projet de l'EX 1, trouve comment lister les dépréciations que ton code déclencherait.
+      Indice : le profiler a un panneau dédié, et <code>var/log/dev.log</code> les enregistre.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Trois sources : (1) le panneau <strong>Logs → Deprecations</strong> du profiler sur chaque
+        requête ; (2) <code>grep -i deprecat var/log/dev.log</code> ; (3) en test,
+        <code>symfony/phpunit-bridge</code> affiche un rapport de dépréciations à la fin de chaque run.
+        C'est exactement l'outillage qu'on utilisera au thème 08 : une appli « deprecation-free » sur
+        une X.4 passe mécaniquement sur la (X+1).0.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/releases">symfony.com/releases</a> — versions maintenues, dates, PHP requis</li>
+    <li><a href="https://symfony.com/doc/current/contributing/code/releases.html">The Release Process</a> — le modèle 6 mois / 2 ans / LTS</li>
+    <li><a href="https://symfony.com/doc/current/setup/upgrade_major.html">Upgrading a Major Version</a> — la doctrine des dépréciations</li>
+    <li><a href="https://symfony.com/blog/symfony-8-0-0-released">Symfony 8.0.0 released</a> et <a href="https://symfony.com/blog/preparing-for-symfony-7-4-and-symfony-8-0">Preparing for Symfony 7.4 and 8.0</a></li>
+    <li><a href="https://endoflife.date/symfony">endoflife.date/symfony</a> — dates de fin de support</li>
+    <li><a href="https://www.zend.com/blog/symfony-php-requirements">Symfony PHP Requirements (Zend)</a></li>
+  </ul>
+
+  <div class="pager">
+    <a href="index.html"><span class="dir">← Retour</span><span class="lbl">Sommaire</span></a>
+    <a class="next" href="02-flex-structure.html"><span class="dir">Thème suivant →</span><span class="lbl">02 · Flex, structure &amp; configuration</span></a>
+  </div>
+
+</div>
+</body>
+</html>

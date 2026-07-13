@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symfony 3 → 8 — Guide de remise à niveau</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Tutoriel · Pour experts Symfony 3</span>
+    <h1>Symfony 3 → 8 : tout ce qui a changé</h1>
+    <p class="lead">Tu maîtrisais Symfony 3 et tu as décroché ? Ce guide condense neuf ans
+    d'évolutions (2017 → 2026) en huit thèmes : ce qui a disparu, ce qui le remplace, et comment
+    migrer une vraie application. On part de ce que tu connais déjà pour aller directement à l'essentiel.</p>
+  </header>
+
+  <div class="note">
+    <strong>Où en est Symfony en 2026 ?</strong> La version stable actuelle est <strong>Symfony 8.1</strong>
+    (mai 2026, PHP ≥ 8.4). La LTS actuelle est <strong>7.4</strong> (novembre 2025, PHP ≥ 8.2, supportée
+    jusqu'en 2028/2029). Le rythme n'a pas changé depuis la 3.x : une mineure tous les 6 mois, une majeure
+    tous les 2 ans, la X.4 est toujours la LTS.
+  </div>
+
+  <div class="card-grid">
+
+    <a class="theme-card" href="01-panorama.html">
+      <span class="num">Thème 01</span>
+      <h3>Panorama 2017 → 2026</h3>
+      <p>Chronologie des versions, politique de dépréciation, versions PHP requises, et la carte mentale des grands chantiers.</p>
+      <div class="tags"><span class="tag">releases</span><span class="tag">LTS</span><span class="tag">deprecations</span></div>
+    </a>
+
+    <a class="theme-card" href="02-flex-structure.html">
+      <span class="num">Thème 02</span>
+      <h3>Flex, structure &amp; configuration</h3>
+      <p>La mort d'AppBundle et d'app/config : recettes Flex, arborescence 4+, .env, secrets vault, kernel micro.</p>
+      <div class="tags"><span class="tag">flex</span><span class="tag">.env</span><span class="tag">recettes</span></div>
+    </a>
+
+    <a class="theme-card" href="03-conteneur-services.html">
+      <span class="num">Thème 03</span>
+      <h3>Le conteneur moderne</h3>
+      <p>Autowiring par défaut, autoconfiguration, services privés, injection par attributs, tagged iterators et service locators.</p>
+      <div class="tags"><span class="tag">autowire</span><span class="tag">#[Autowire]</span><span class="tag">tags</span></div>
+    </a>
+
+    <a class="theme-card" href="04-controleurs-attributs.html">
+      <span class="num">Thème 04</span>
+      <h3>Contrôleurs, routing &amp; attributs</h3>
+      <p>Fin des annotations : #[Route], #[MapEntity], #[MapRequestPayload]. AbstractController et les value resolvers.</p>
+      <div class="tags"><span class="tag">#[Route]</span><span class="tag">MapEntity</span><span class="tag">resolvers</span></div>
+    </a>
+
+    <a class="theme-card" href="05-securite.html">
+      <span class="num">Thème 05</span>
+      <h3>Le nouveau système de sécurité</h3>
+      <p>Guard est mort : authenticators, Passport &amp; badges, password hashers, #[IsGranted], login links et throttling.</p>
+      <div class="tags"><span class="tag">authenticator</span><span class="tag">Passport</span><span class="tag">#[IsGranted]</span></div>
+    </a>
+
+    <a class="theme-card" href="06-nouveaux-composants.html">
+      <span class="num">Thème 06</span>
+      <h3>Les nouveaux composants</h3>
+      <p>Messenger, Mailer, HttpClient, Notifier, Scheduler, Clock, Uid… ce qui a remplacé SwiftMailer, Guzzle et les crons.</p>
+      <div class="tags"><span class="tag">messenger</span><span class="tag">mailer</span><span class="tag">scheduler</span></div>
+    </a>
+
+    <a class="theme-card" href="07-frontend.html">
+      <span class="num">Thème 07</span>
+      <h3>Frontend : d'Assetic à Symfony UX</h3>
+      <p>Webpack Encore puis AssetMapper (sans Node !), et l'écosystème UX : Stimulus, Turbo, Live Components.</p>
+      <div class="tags"><span class="tag">asset-mapper</span><span class="tag">turbo</span><span class="tag">live components</span></div>
+    </a>
+
+    <a class="theme-card" href="08-migrer.html">
+      <span class="num">Thème 08</span>
+      <h3>Migrer une appli 3.4 → aujourd'hui</h3>
+      <p>La méthode LTS par LTS : phpunit-bridge, fichiers UPGRADE, Rector, recipes:update. Plan de bataille complet.</p>
+      <div class="tags"><span class="tag">rector</span><span class="tag">UPGRADE.md</span><span class="tag">deprecations</span></div>
+    </a>
+
+  </div>
+
+  <h2>Comment utiliser ce guide</h2>
+  <p>Les thèmes 01 et 02 posent le décor — lis-les d'abord. Les thèmes 03 à 07 sont indépendants :
+  pioche selon tes besoins. Le thème 08 est le plan d'action si tu dois migrer une application réelle.
+  Chaque thème se termine par des exercices avec solutions repliables : fais-les dans un projet jetable
+  (<code>symfony new bac-a-sable --webapp</code>).</p>
+
+  <h2>Pré-requis</h2>
+  <p>Ce guide suppose que tu connais Symfony 3 : bundles, services en YAML, contrôleurs, annotations
+  <code>@Route</code>, Doctrine, formulaires, security.yml avec encoders et firewalls. On ne réexplique
+  pas ces concepts — on explique ce qu'ils sont <em>devenus</em>. Côté PHP, les versions récentes
+  (8.x : attributs, promotion de constructeur, enums, types unions, readonly) sont largement utilisées ;
+  un rappel est fait au fil de l'eau quand c'est nécessaire.</p>
+
+  <div class="tip">
+    <strong>Outillage recommandé avant de commencer.</strong> Installe le binaire
+    <a href="https://symfony.com/download">symfony CLI</a> (serveur local HTTPS, création de projets,
+    vérification des prérequis) et PHP 8.4 :
+    <pre><code><span class="p">$</span> <span class="k">symfony</span> check:requirements     <span class="c"># vérifie ton PHP local</span>
+<span class="p">$</span> <span class="k">symfony</span> new demo --webapp      <span class="c"># projet complet dernière version stable</span>
+<span class="p">$</span> <span class="k">cd</span> demo &amp;&amp; <span class="k">symfony</span> serve -d    <span class="c"># serveur de dev https://127.0.0.1:8000</span></code></pre>
+  </div>
+
+  <div class="pager">
+    <a class="disabled"></a>
+    <a class="next" href="01-panorama.html">
+      <span class="dir">Commencer par</span>
+      <span class="lbl">Thème 01 · Panorama 2017 → 2026 →</span>
+    </a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Le conteneur moderne — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 03 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 03</span>
+    <h1>Le conteneur moderne</h1>
+    <p class="lead">En Symfony 3, tu déclarais chaque service à la main dans <code>services.yml</code>.
+    Aujourd'hui, <strong>on n'écrit presque plus de définition de service</strong> : autowiring strict,
+    autoconfiguration, et depuis Symfony 6 des attributs PHP qui pilotent l'injection directement dans
+    le code. Voici le nouveau contrat.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#defaults">Le services.yaml par défaut</a></li>
+      <li><a href="#autowiring">Autowiring strict &amp; services privés</a></li>
+      <li><a href="#scalaires">Injecter scalaires et variantes</a></li>
+      <li><a href="#attributs">Les attributs d'injection</a></li>
+      <li><a href="#autoconfigure">Autoconfiguration &amp; tags</a></li>
+      <li><a href="#collections">Tagged iterators &amp; service locators</a></li>
+      <li><a href="#debug">Déboguer le conteneur</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="defaults">Le services.yaml par défaut : 15 lignes pour toute l'appli</h2>
+  <p>Voici l'intégralité de la configuration de services d'un projet neuf. Elle n'a presque pas bougé
+  depuis 2017 :</p>
+  <pre><code><span class="c"># config/services.yaml</span>
+services:
+    _defaults:
+        autowire: true          <span class="c"># injection par type-hint des constructeurs</span>
+        autoconfigure: true     <span class="c"># tags automatiques selon les interfaces implémentées</span>
+
+    App\:                       <span class="c"># TOUT src/ devient service, id = FQCN</span>
+        resource: '../src/'
+        exclude:
+            - '../src/DependencyInjection/'
+            - '../src/Entity/'          <span class="c"># les entités ne sont pas des services</span>
+            - '../src/Kernel.php'</code></pre>
+  <p>Chaque classe de <code>src/</code> est enregistrée avec <strong>son FQCN comme id</strong>. Tu
+  type-hintes une classe ou une interface dans un constructeur, le conteneur injecte. La définition
+  YAML explicite ne sert plus que pour les cas non déductibles du code — et même ceux-là migrent vers
+  les attributs (plus bas).</p>
+
+  <h2 id="autowiring">Autowiring strict &amp; services privés par défaut</h2>
+  <p>Deux différences fondamentales avec l'autowiring optionnel que tu as peut-être croisé en 2.8/3.x :</p>
+  <ul>
+    <li><strong>Strict et prévisible.</strong> L'autowiring n'injecte que si le type correspond à
+    exactement un service (ou un alias explicite). Ambiguïté = erreur claire à la compilation du
+    conteneur, plus de « magie » par devinette de nom.</li>
+    <li><strong>Services privés par défaut.</strong> <code>$container-&gt;get('app.my_service')</code>
+    est mort. Un service s'obtient par injection, pas par lookup. C'est ce qui permet au conteneur
+    d'inliner et de supprimer les services inutilisés à la compilation.</li>
+  </ul>
+
+  <div class="warn">
+    <strong>Le réflexe Symfony 3 à désapprendre : <code>$this-&gt;get('...')</code> dans un contrôleur.</strong>
+    Les contrôleurs sont des services comme les autres. On injecte soit par constructeur, soit
+    <em>par argument d'action</em> (les actions des contrôleurs bénéficient de l'autowiring) :
+    <pre><code>public function index(ChartBuilder $builder, LoggerInterface $logger): Response
+{
+    <span class="c">// $builder et $logger sont injectés — aucune config</span>
+}</code></pre>
+  </div>
+
+  <h2 id="scalaires">Injecter des scalaires et choisir des variantes</h2>
+  <p>L'autowiring résout les <em>types objets</em>. Pour les scalaires (<code>string</code>,
+  <code>int</code>…) ou pour choisir entre plusieurs implémentations, trois mécanismes :</p>
+
+  <pre><code><span class="c"># 1. bind — dans _defaults, lie un nom d'argument partout dans l'appli</span>
+services:
+    _defaults:
+        bind:
+            string $projectDir: '%kernel.project_dir%'
+            Psr\Log\LoggerInterface $auditLogger: '@monolog.logger.audit'
+
+<span class="c"># 2. alias nommé — même type, plusieurs services, choisis par NOM d'argument</span>
+services:
+    App\Payment\StripeGateway: ~
+    App\Payment\PaypalGateway: ~
+    App\Payment\GatewayInterface $defaultGateway: '@App\Payment\StripeGateway'</code></pre>
+
+  <p>3. Et surtout, depuis Symfony 6.1+, l'attribut <code>#[Autowire]</code> directement sur l'argument —
+  la méthode aujourd'hui privilégiée car tout est visible dans la classe :</p>
+  <pre><code>use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+final class ReportGenerator
+{
+    public function __construct(
+        #[Autowire('%kernel.project_dir%')] private string $projectDir,
+        #[Autowire(env: 'int:REPORT_LIMIT')] private int $limit,
+        #[Autowire(service: 'monolog.logger.audit')] private LoggerInterface $logger,
+        #[Autowire(expression: "service('App\\\\Config').getTheme()")] private string $theme,
+    ) {}
+}</code></pre>
+
+  <h2 id="attributs">Les attributs d'injection : la config DI vit dans le code</h2>
+  <p>Depuis Symfony 6/7, la quasi-totalité de ce qui s'écrivait en YAML a un équivalent attribut :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Attribut</th><th>Remplace (Symfony 3)</th><th>Usage</th></tr></thead>
+    <tbody>
+      <tr><td><code>#[Autowire(...)]</code></td><td><code>arguments: ['%param%']</code></td><td>Paramètre, env var, service précis, expression</td></tr>
+      <tr><td><code>#[AsAlias]</code></td><td>section <code>aliases</code></td><td>Déclarer l'implémentation par défaut d'une interface</td></tr>
+      <tr><td><code>#[AutoconfigureTag('...')]</code></td><td><code>tags: [...]</code></td><td>Taguer une classe/interface</td></tr>
+      <tr><td><code>#[When(env: 'dev')]</code></td><td>fichiers <code>services_dev.yml</code></td><td>N'enregistrer le service que dans certains environnements</td></tr>
+      <tr><td><code>#[AsDecorator(ChartBuilder::class)]</code></td><td><code>decorates:</code></td><td>Décoration de service</td></tr>
+      <tr><td><code>#[Required]</code></td><td><code>calls:</code> + convention</td><td>Injection par setter</td></tr>
+      <tr><td><code>#[Lazy]</code></td><td><code>lazy: true</code></td><td>Proxy paresseux (natif PHP 8.4 en Symfony 7.3+)</td></tr>
+      <tr><td><code>#[Exclude]</code></td><td>liste <code>exclude:</code></td><td>Sortir une classe de l'enregistrement automatique</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="autoconfigure">Autoconfiguration : les tags posés tout seuls</h2>
+  <p>En Symfony 3, brancher un écouteur d'événement = déclarer le service + le tag
+  <code>kernel.event_listener</code> avec <code>event:</code> et <code>method:</code>.
+  L'<strong>autoconfiguration</strong> tague automatiquement selon l'interface implémentée
+  (<code>EventSubscriberInterface</code>, <code>Command</code>, <code>VoterInterface</code>,
+  <code>TwigExtension</code>…). Et les attributs <code>#[As...]</code> finissent le travail pour les
+  cas avec options :</p>
+
+  <pre><code>use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+<span class="c">// Un écouteur d'événement complet. C'est TOUT — zéro YAML.</span>
+#[AsEventListener(event: KernelEvents::EXCEPTION, priority: 10)]
+final class ExceptionListener
+{
+    public function __invoke(ExceptionEvent $event): void { <span class="c">/* … */</span> }
+}
+
+#[AsCommand(name: 'app:report', description: 'Génère le rapport quotidien')]
+final class ReportCommand extends Command { <span class="c">/* … */</span> }
+
+#[AsMessageHandler]                        <span class="c">// thème 06 (Messenger)</span>
+final class SendWelcomeEmailHandler { <span class="c">/* … */</span> }
+
+#[AsEntityListener(event: Events::prePersist, entity: Order::class)]
+final class OrderListener { <span class="c">/* … */</span> }</code></pre>
+
+  <h2 id="collections">Tagged iterators &amp; service locators</h2>
+  <p>Le pattern « collectionner tous les services tagués X » nécessitait un compiler pass en Symfony 3.
+  C'est maintenant une ligne :</p>
+
+  <pre><code>use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
+use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+
+<span class="c">// Toutes les implémentations taguées, injectées en itérable (lazy) :</span>
+final class ExportManager
+{
+    public function __construct(
+        #[AutowireIterator('app.exporter')] private iterable $exporters,
+    ) {}
+}
+
+<span class="c">// Ou en locator (instanciation à la demande, par clé) :</span>
+final class GatewayRegistry
+{
+    public function __construct(
+        #[AutowireLocator('app.gateway', indexAttribute: 'key')]
+        private ContainerInterface $gateways,
+    ) {}
+
+    public function get(string $key): GatewayInterface
+    {
+        return $this-&gt;gateways-&gt;get($key);
+    }
+}
+
+<span class="c">// Côté implémentations : taguer l'interface UNE fois suffit pour toutes</span>
+#[AutoconfigureTag('app.exporter')]
+interface ExporterInterface { <span class="c">/* … */</span> }</code></pre>
+
+  <div class="note">
+    <strong>Les compiler passes existent toujours</strong> (même API <code>CompilerPassInterface</code>),
+    mais leurs deux usages les plus courants de 2016 — collecter des tags et modifier des définitions —
+    sont couverts par <code>#[AutowireIterator]</code>/<code>#[AutowireLocator]</code> et les attributs.
+    Tu n'en écriras presque plus.
+  </div>
+
+  <h2 id="debug">Déboguer le conteneur</h2>
+  <pre><code><span class="p">$</span> <span class="k">bin/console</span> debug:autowiring mail      <span class="c"># quels types puis-je type-hinter ?</span>
+<span class="p">$</span> <span class="k">bin/console</span> debug:container App\\      <span class="c"># services enregistrés + leur visibilité</span>
+<span class="p">$</span> <span class="k">bin/console</span> debug:container --tag=app.exporter
+<span class="p">$</span> <span class="k">bin/console</span> debug:container --env-vars
+<span class="p">$</span> <span class="k">bin/console</span> lint:container              <span class="c"># vérifie types/arguments sans exécuter l'appli</span></code></pre>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Traduire un services.yml de 2016</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Réécris cette config Symfony 3 en style moderne (le moins de YAML possible) :</p>
+      <pre><code>services:
+    app.slack_notifier:
+        class: AppBundle\Service\SlackNotifier
+        arguments: ['%slack_webhook%', '@logger']
+
+    app.exception_listener:
+        class: AppBundle\EventListener\ExceptionListener
+        arguments: ['@app.slack_notifier']
+        tags:
+            - { name: kernel.event_listener, event: kernel.exception, method: onException }</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Zéro YAML nécessaire (les classes de <code>src/</code> sont auto-enregistrées) :</p>
+        <pre><code>final class SlackNotifier
+{
+    public function __construct(
+        #[Autowire(env: 'SLACK_WEBHOOK')] private string $webhook,
+        private LoggerInterface $logger,
+    ) {}
+}
+
+#[AsEventListener(event: KernelEvents::EXCEPTION)]
+final class ExceptionListener
+{
+    public function __construct(private SlackNotifier $notifier) {}
+
+    public function __invoke(ExceptionEvent $event): void { <span class="c">/* … */</span> }
+}</code></pre>
+        <p><code>%slack_webhook%</code> (ex-parameters.yml) devient une env var. Le nom de méthode
+        n'a plus à être déclaré : convention <code>__invoke()</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Deux implémentations, une interface</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée <code>SmsSender</code> et <code>EmailSender</code> implémentant
+      <code>AlertSenderInterface</code>. Fais en sorte que (a) le type-hint
+      <code>AlertSenderInterface</code> injecte <code>EmailSender</code> par défaut, et (b) un service
+      puisse demander explicitement le SMS. Vérifie avec <code>debug:autowiring</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// (a) l'alias par défaut, déclaré sur l'implémentation :</span>
+#[AsAlias(AlertSenderInterface::class)]
+final class EmailSender implements AlertSenderInterface { <span class="c">/* … */</span> }
+
+<span class="c">// (b) au choix : cibler le service précis…</span>
+public function __construct(
+    #[Autowire(service: SmsSender::class)] private AlertSenderInterface $sender,
+) {}
+
+<span class="c">// …ou déclarer un alias nommé en YAML :</span>
+<span class="c">// App\Alert\AlertSenderInterface $smsSender: '@App\Alert\SmsSender'</span></code></pre>
+        <p><code>bin/console debug:autowiring Alert</code> montre l'interface → EmailSender et les
+        variantes nommées.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Un registre extensible sans compiler pass</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Implémente un mini-système d'export : une interface <code>ExporterInterface</code> avec
+      <code>supports(string $format): bool</code> et <code>export(array $data): string</code>, des
+      implémentations CSV et JSON, et un service <code>ExportManager</code> qui reçoit
+      <em>automatiquement</em> toute nouvelle implémentation ajoutée dans <code>src/</code>. Prouve que
+      créer une 3e implémentation ne demande aucune config.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>#[AutoconfigureTag('app.exporter')]
+interface ExporterInterface
+{
+    public function supports(string $format): bool;
+    public function export(array $data): string;
+}
+
+final class CsvExporter implements ExporterInterface { <span class="c">/* … */</span> }
+final class JsonExporter implements ExporterInterface { <span class="c">/* … */</span> }
+
+final class ExportManager
+{
+    /** @param iterable&lt;ExporterInterface&gt; $exporters */
+    public function __construct(
+        #[AutowireIterator('app.exporter')] private iterable $exporters,
+    ) {}
+
+    public function export(string $format, array $data): string
+    {
+        foreach ($this-&gt;exporters as $exporter) {
+            if ($exporter-&gt;supports($format)) {
+                return $exporter-&gt;export($data);
+            }
+        }
+        throw new \InvalidArgumentException("Format inconnu : $format");
+    }
+}</code></pre>
+        <p>Le tag est porté par l'<em>interface</em> : grâce à <code>autoconfigure: true</code>, toute
+        classe qui l'implémente est taguée. Ajoute <code>XmlExporter</code>, vide le cache, c'est dans
+        l'itérateur. <code>debug:container --tag=app.exporter</code> pour vérifier. En Symfony 3, ce
+        pattern exigeait un <code>CompilerPass</code> d'une trentaine de lignes.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/service_container.html">Service Container</a> — _defaults, autowire, bind</li>
+    <li><a href="https://symfony.com/doc/current/service_container/autowiring.html">Defining Services Dependencies Automatically</a></li>
+    <li><a href="https://symfony.com/doc/current/reference/attributes.html">Symfony Attributes Overview</a> — la liste complète des attributs</li>
+    <li><a href="https://symfony.com/doc/current/service_container/service_subscribers_locators.html">Service Subscribers &amp; Locators</a></li>
+    <li><a href="https://symfony.com/doc/current/service_container/tags.html">How to Work with Service Tags</a></li>
+  </ul>
+
+  <div class="pager">
+    <a href="02-flex-structure.html"><span class="dir">← Thème précédent</span><span class="lbl">02 · Flex, structure &amp; configuration</span></a>
+    <a class="next" href="04-controleurs-attributs.html"><span class="dir">Thème suivant →</span><span class="lbl">04 · Contrôleurs, routing &amp; attributs</span></a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Les nouveaux composants — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 06 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 06</span>
+    <h1>Les nouveaux composants</h1>
+    <p class="lead">Depuis 2017, Symfony a systématiquement remplacé les dépendances tierces
+    vieillissantes (SwiftMailer, Guzzle, les crons système) par des composants maison intégrés au
+    framework. Tour d'horizon de la nouvelle boîte à outils, du plus structurant au plus anecdotique.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#tableau">Vue d'ensemble</a></li>
+      <li><a href="#messenger">Messenger : bus &amp; files d'attente</a></li>
+      <li><a href="#mailer">Mailer &amp; Notifier</a></li>
+      <li><a href="#httpclient">HttpClient</a></li>
+      <li><a href="#scheduler">Scheduler &amp; Clock</a></li>
+      <li><a href="#utilitaires">Les utilitaires : String, Uid, RateLimiter…</a></li>
+      <li><a href="#recents">Les petits derniers (7.x / 8.0)</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="tableau">Vue d'ensemble</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Composant</th><th>Depuis</th><th>Remplace</th><th>En une phrase</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Messenger</strong></td><td>4.1</td><td>RabbitMqBundle, JMSJobQueue…</td><td>Bus de messages + traitement asynchrone via files d'attente</td></tr>
+      <tr><td><strong>Mailer</strong> + Mime</td><td>4.3</td><td>SwiftMailer</td><td>Envoi d'emails, transports multiples, intégrations SaaS</td></tr>
+      <tr><td><strong>HttpClient</strong></td><td>4.3</td><td>Guzzle (dans beaucoup de cas)</td><td>Client HTTP async, HTTP/2, retry, scoped clients</td></tr>
+      <tr><td><strong>Notifier</strong></td><td>5.0</td><td>—</td><td>Notifications multicanal : SMS, Slack, Telegram, push, email</td></tr>
+      <tr><td><strong>String</strong></td><td>5.0</td><td>—</td><td>Manipulation de chaînes orientée objet, UTF-8 correct, slugger</td></tr>
+      <tr><td><strong>Uid</strong></td><td>5.1</td><td>ramsey/uuid (souvent)</td><td>UUID (v4/v7) et ULID, intégration Doctrine</td></tr>
+      <tr><td><strong>RateLimiter</strong></td><td>5.2</td><td>—</td><td>Limitation de débit (token bucket, sliding window…)</td></tr>
+      <tr><td><strong>Runtime</strong></td><td>5.3</td><td>—</td><td>Découple le bootstrap : même appli sur PHP-FPM, FrankenPHP, Swoole…</td></tr>
+      <tr><td><strong>Clock</strong></td><td>6.2</td><td><code>new \DateTime()</code> partout</td><td>Horloge injectable et mockable en test</td></tr>
+      <tr><td><strong>Scheduler</strong></td><td>6.3</td><td>cron système</td><td>Tâches planifiées définies en PHP, exécutées par Messenger</td></tr>
+      <tr><td><strong>Webhook</strong> + RemoteEvent</td><td>6.3</td><td>contrôleurs ad hoc</td><td>Réception normalisée des webhooks (Stripe, GitHub, Mailgun…)</td></tr>
+      <tr><td><strong>HtmlSanitizer</strong></td><td>6.1</td><td>HTMLPurifier</td><td>Nettoyage de HTML non fiable, conforme au standard W3C</td></tr>
+      <tr><td><strong>FormFlow</strong></td><td>8.0</td><td>CraueFormFlowBundle</td><td>Formulaires multi-étapes</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="messenger">Messenger : le changement d'architecture le plus important</h2>
+  <p>Si tu ne retiens qu'un composant, c'est celui-là. <strong>Messenger</strong> est un bus de
+  messages : tu <em>dispatches</em> un objet message, un <em>handler</em> le traite — soit
+  immédiatement (synchrone), soit plus tard via un <em>transport</em> (Doctrine, AMQP, Redis, SQS…).
+  C'est devenu l'épine dorsale des applis Symfony : emails sortants, imports lourds, appels API
+  externes, et même Scheduler et Notifier s'appuient dessus.</p>
+
+  <pre><code><span class="c">// 1. Le message : un simple objet sérialisable</span>
+final readonly class SendWelcomeEmail
+{
+    public function __construct(public int $userId) {}
+}
+
+<span class="c">// 2. Le handler — l'attribut suffit (autoconfiguration, thème 03)</span>
+#[AsMessageHandler]
+final class SendWelcomeEmailHandler
+{
+    public function __construct(private MailerInterface $mailer, private UserRepository $users) {}
+
+    public function __invoke(SendWelcomeEmail $message): void { <span class="c">/* … */</span> }
+}
+
+<span class="c">// 3. Dispatch depuis n'importe quel service</span>
+public function register(MessageBusInterface $bus): Response
+{
+    <span class="c">// …création du user…</span>
+    $bus-&gt;dispatch(new SendWelcomeEmail($user-&gt;getId()));
+}</code></pre>
+
+  <pre><code><span class="c"># config/packages/messenger.yaml — le routage décide sync vs async</span>
+framework:
+    messenger:
+        transports:
+            async: '%env(MESSENGER_TRANSPORT_DSN)%'   <span class="c"># ex: doctrine://default</span>
+            failed: 'doctrine://default?queue_name=failed'
+        routing:
+            App\Message\SendWelcomeEmail: async       <span class="c"># non routé = traité en synchrone</span>
+
+<span class="c"># Le worker qui consomme (supervisé par systemd/supervisor en prod) :</span>
+<span class="p">$</span> <span class="k">bin/console</span> messenger:consume async -vv
+<span class="c"># Échec ? retries automatiques avec backoff, puis transport "failed" :</span>
+<span class="p">$</span> <span class="k">bin/console</span> messenger:failed:show
+<span class="p">$</span> <span class="k">bin/console</span> messenger:failed:retry</code></pre>
+
+  <div class="note">
+    <strong>Le réflexe 2026 :</strong> tout ce qui est lent ou faillible (email, API externe, génération
+    de PDF) sort du cycle requête/réponse via un message asynchrone. Le transport
+    <code>doctrine://</code> permet de démarrer sans installer RabbitMQ — la file est une table SQL.
+  </div>
+
+  <h2 id="mailer">Mailer &amp; Notifier</h2>
+  <p><strong>SwiftMailer est mort</strong> ; symfony/mailer (4.3) le remplace avec une API plus simple,
+  des transports pour tous les SaaS (Brevo, Mailgun, Postmark, SES, Resend…) configurés par une seule
+  env var <code>MAILER_DSN</code>, et l'intégration Twig pour les corps de mails :</p>
+  <pre><code>$email = (new TemplatedEmail())
+    -&gt;to($user-&gt;getEmail())
+    -&gt;subject('Bienvenue !')
+    -&gt;htmlTemplate('emails/welcome.html.twig')
+    -&gt;context(['user' =&gt; $user]);
+
+$mailer-&gt;send($email);   <span class="c">// MailerInterface ; passe par Messenger si configuré → envoi async</span></code></pre>
+  <p><strong>Notifier</strong> (5.0) généralise l'idée à tous les canaux : une <code>Notification</code>
+  avec une <em>importance</em>, routée vers email / SMS (Twilio, Vonage…) / chat (Slack, Telegram,
+  Discord) / push selon la configuration. Idéal pour les alertes ops et les messages transactionnels
+  multi-canaux.</p>
+
+  <h2 id="httpclient">HttpClient</h2>
+  <p>Le remplaçant maison de Guzzle (4.3) : lazy (les requêtes partent en parallèle tant qu'on ne lit
+  pas la réponse), HTTP/2, retries configurables, profiling intégré, et des <em>scoped clients</em>
+  pré-configurés par API :</p>
+  <pre><code><span class="c"># config/packages/framework.yaml</span>
+framework:
+    http_client:
+        scoped_clients:
+            github.client:
+                base_uri: 'https://api.github.com'
+                headers: { Authorization: 'Bearer %env(GITHUB_TOKEN)%' }
+                retry_failed: { max_retries: 3 }</code></pre>
+  <pre><code><span class="c">// Injection par nom d'argument (camelCase du nom du client) :</span>
+public function __construct(private HttpClientInterface $githubClient) {}
+
+$response = $this-&gt;githubClient-&gt;request('GET', '/repos/symfony/symfony');
+$data = $response-&gt;toArray();      <span class="c">// JSON décodé, exceptions sur 4xx/5xx</span></code></pre>
+
+  <h2 id="scheduler">Scheduler &amp; Clock : la fin des crontabs applicatifs</h2>
+  <p><strong>Scheduler</strong> (6.3) déclare les tâches récurrentes <em>dans le code</em>, versionnées
+  avec l'appli, exécutées par un worker Messenger :</p>
+  <pre><code>#[AsSchedule('default')]
+final class MainSchedule implements ScheduleProviderInterface
+{
+    public function getSchedule(): Schedule
+    {
+        return (new Schedule())
+            -&gt;add(RecurringMessage::cron('30 4 * * 1', new GenerateWeeklyReport()))
+            -&gt;add(RecurringMessage::every('10 minutes', new SyncInventory()));
+    }
+}
+<span class="c">// Un seul cron système reste nécessaire : le worker.</span>
+<span class="c">// $ bin/console messenger:consume scheduler_default</span></code></pre>
+  <p><strong>Clock</strong> (6.2) rend le temps injectable : type-hinte
+  <code>Psr\Clock\ClockInterface</code>, utilise <code>$clock-&gt;now()</code>, et en test
+  <code>MockClock</code> permet d'avancer le temps sans <code>sleep()</code>. Les types
+  <code>DatePoint</code> (7.1) puis <code>DayPoint</code>/<code>TimePoint</code> (8.0) complètent le
+  tableau pour manipuler dates et heures sans les pièges de <code>\DateTime</code>.</p>
+
+  <h2 id="utilitaires">Les utilitaires à connaître</h2>
+  <ul>
+    <li><strong>String</strong> (5.0) : chaînes immuables, unicode correct
+    (<code>u('début')-&gt;upper()</code>), et le slugger officiel
+    (<code>SluggerInterface</code>) — plus besoin de cocur/slugify.</li>
+    <li><strong>Uid</strong> (5.1) : <code>Uuid::v7()</code> (ordonné temporellement, défaut recommandé
+    depuis la 8.0) et <code>Ulid</code>, avec types Doctrine fournis. Standard pour les clés primaires
+    publiques.</li>
+    <li><strong>RateLimiter</strong> (5.2) : policies token bucket / fixed window / sliding window,
+    utilisé par le login throttling (thème 05) et injectable pour limiter tes propres endpoints.</li>
+    <li><strong>Lock</strong> (3.4 — tu l'as peut-être raté de peu) : verrous distribués (flock, Redis,
+    PostgreSQL…), indispensable pour empêcher deux crons concurrents.</li>
+    <li><strong>Workflow</strong> (3.2, très enrichi depuis) : machines à états et workflows définis en
+    config, avec events, guards et rendu Graphviz/Mermaid.</li>
+    <li><strong>Runtime</strong> (5.3) : la raison pour laquelle <code>public/index.php</code> fait
+    5 lignes ; la même appli tourne sous PHP-FPM, <strong>FrankenPHP</strong> (worker mode), RoadRunner
+    ou en Lambda sans changer de code.</li>
+    <li><strong>ExpressionLanguage, VarDumper, PropertyAccess</strong>… existaient déjà et vivent toujours.</li>
+  </ul>
+
+  <h2 id="recents">Les petits derniers (7.x / 8.0)</h2>
+  <ul>
+    <li><strong>TypeInfo</strong> (7.1) : lecture des types PHP (y compris génériques de PHPDoc) — la
+    fondation du nouveau Serializer.</li>
+    <li><strong>JsonPath</strong> (7.3, stable 8.0) : requêter du JSON avec la syntaxe RFC 9535.</li>
+    <li><strong>JsonStreamer</strong> (stable 8.0) : (dé)sérialisation JSON en streaming, très hautes
+    performances pour les API.</li>
+    <li><strong>ObjectMapper</strong> (stable 8.0) : mapper objet → objet (entité ↔ DTO) déclaratif
+    avec <code>#[Map]</code>.</li>
+    <li><strong>FormFlow</strong> (8.0) : formulaires multi-étapes sur la base du composant Form.</li>
+    <li><strong>Commandes invokables</strong> (7.3) : une commande console = une classe avec
+    <code>__invoke()</code> et des arguments attribués <code>#[Argument]</code>/<code>#[Option]</code> —
+    plus de <code>configure()</code>/<code>execute()</code>.</li>
+  </ul>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Premier message asynchrone</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée un message <code>LogVisit</code> (url, visitedAt) traité en asynchrone via le transport
+      Doctrine : dispatch dans un contrôleur, consommation par un worker. Vérifie que le traitement
+      n'a PAS lieu pendant la requête HTTP, et regarde la table <code>messenger_messages</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">composer require</span> symfony/messenger
+<span class="p">$</span> <span class="k">bin/console</span> make:message LogVisit      <span class="c"># génère message + handler + routing async</span>
+<span class="c"># .env : MESSENGER_TRANSPORT_DSN=doctrine://default?auto_setup=1</span>
+
+<span class="c"># Dispatch, puis :</span>
+<span class="p">$</span> <span class="k">symfony</span> console dbal:run-sql "SELECT queue_name, created_at FROM messenger_messages"
+<span class="c"># → le message attend. Lance le worker :</span>
+<span class="p">$</span> <span class="k">bin/console</span> messenger:consume async -vv</code></pre>
+        <p>Le handler tourne dans le <em>worker</em>, pas dans la requête : ajoute un
+        <code>sleep(5)</code> dans le handler pour t'en convaincre — la page reste instantanée.
+        Bonus : tue le handler avec une exception et observe les retries puis
+        <code>messenger:failed:show</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Adieu SwiftMailer</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Envoie un email Twig avec symfony/mailer sans serveur SMTP : utilise Mailpit
+      (<code>docker run -p 8025:8025 -p 1025:1025 axllent/mailpit</code>) ou
+      <code>MAILER_DSN=null://null</code> + le profiler. Où retrouves-tu l'email envoyé dans le
+      profiler ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c"># .env.local</span>
+MAILER_DSN=smtp://localhost:1025</code></pre>
+        <pre><code>$this-&gt;mailer-&gt;send((new TemplatedEmail())
+    -&gt;to('test@example.com')
+    -&gt;subject('Hello 2026')
+    -&gt;htmlTemplate('emails/hello.html.twig'));</code></pre>
+        <p>Le profiler a un panneau <strong>E-mails</strong> qui montre chaque message envoyé pendant la
+        requête, avec aperçu HTML — même avec le transport <code>null://</code>. Si Messenger est
+        installé, note que l'envoi devient async par défaut (message <code>SendEmailMessage</code>
+        routé) : c'est la synergie Mailer × Messenger.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Tester le temps avec Clock</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris un service <code>TrialPeriod</code> avec une méthode
+      <code>isExpired(User $user): bool</code> (essai de 14 jours après inscription), en utilisant
+      <code>ClockInterface</code>. Puis un test PHPUnit qui vérifie l'expiration <em>sans</em>
+      manipuler la date d'inscription : avance l'horloge.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>final class TrialPeriod
+{
+    public function __construct(private readonly ClockInterface $clock) {}
+
+    public function isExpired(User $user): bool
+    {
+        return $user-&gt;getRegisteredAt()-&gt;modify('+14 days') &lt; $this-&gt;clock-&gt;now();
+    }
+}</code></pre>
+        <pre><code>public function testTrialExpiresAfter14Days(): void
+{
+    $clock = new MockClock('2026-01-01');
+    $service = new TrialPeriod($clock);
+    $user = UserFactory::withRegistrationDate(new \DateTimeImmutable('2026-01-01'));
+
+    self::assertFalse($service-&gt;isExpired($user));
+
+    $clock-&gt;modify('+15 days');            <span class="c">// on voyage dans le temps</span>
+    self::assertTrue($service-&gt;isExpired($user));
+}</code></pre>
+        <p>C'est tout l'intérêt du composant : le temps devient une dépendance explicite. En prod, le
+        vrai <code>Clock</code> est injecté automatiquement (alias par défaut).</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/messenger.html">Messenger: Sync &amp; Queued Message Handling</a></li>
+    <li><a href="https://symfony.com/doc/current/mailer.html">Mailer</a> et <a href="https://symfony.com/doc/current/notifier.html">Notifier</a></li>
+    <li><a href="https://symfony.com/doc/current/http_client.html">HTTP Client</a></li>
+    <li><a href="https://symfony.com/doc/current/scheduler.html">Scheduler</a> — et <a href="https://symfonycasts.com/screencast/symfony7-upgrade/scheduler">SymfonyCasts : New Component Scheduler</a></li>
+    <li><a href="https://symfony.com/blog/symfony-6-3-curated-new-features">Symfony 6.3 curated new features</a> (Scheduler, Webhook, AssetMapper)</li>
+    <li><a href="https://symfony.com/blog/symfony-8-0-0-released">Symfony 8.0.0 released</a> (FormFlow, ObjectMapper, JsonStreamer stables)</li>
+    <li><a href="https://symfony.com/packages">symfony.com/packages</a> — l'annuaire complet des composants</li>
+  </ul>
+
+  <div class="pager">
+    <a href="05-securite.html"><span class="dir">← Thème précédent</span><span class="lbl">05 · Le nouveau système de sécurité</span></a>
+    <a class="next" href="07-frontend.html"><span class="dir">Thème suivant →</span><span class="lbl">07 · Frontend : d'Assetic à Symfony UX</span></a>
+  </div>
+
+</div>
+</body>
+</html>

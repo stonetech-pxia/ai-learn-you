@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Flex, structure &amp; configuration — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 02 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 02</span>
+    <h1>Flex, structure &amp; configuration</h1>
+    <p class="lead">Le choc visuel quand tu ouvres un projet moderne : plus d'<code>app/</code>, plus de
+    <code>web/</code>, plus d'AppBundle, plus de <code>parameters.yml</code>. Tout ça vient d'un seul
+    outil arrivé avec Symfony 4 : <strong>Flex</strong>. Une fois son mécanisme compris, le reste coule
+    de source.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#flex">Flex : Composer + recettes</a></li>
+      <li><a href="#arborescence">La nouvelle arborescence</a></li>
+      <li><a href="#kernel">Le Kernel micro &amp; bundles.php</a></li>
+      <li><a href="#config">config/ et les environnements</a></li>
+      <li><a href="#env">.env : la fin de parameters.yml</a></li>
+      <li><a href="#secrets">Le vault de secrets</a></li>
+      <li><a href="#maker">MakerBundle</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="flex">Flex : un plugin Composer qui exécute des recettes</h2>
+  <p>En Symfony 3, installer un bundle = 4 étapes manuelles : <code>composer require</code>, éditer
+  <code>AppKernel::registerBundles()</code>, copier la config dans <code>config.yml</code>, parfois
+  importer des routes. <strong>Symfony Flex</strong> (un plugin Composer, installé d'office depuis la 4.0)
+  automatise tout : à chaque <code>composer require</code>, il cherche une <em>recette</em> pour le
+  paquet et l'exécute.</p>
+  <p>Une recette peut : enregistrer le bundle dans <code>config/bundles.php</code>, créer des fichiers de
+  config par défaut dans <code>config/packages/</code>, ajouter des variables dans <code>.env</code>,
+  créer des répertoires. Les recettes vivent dans deux dépôts publics GitHub :
+  <code>symfony/recipes</code> (officielles) et <code>symfony/recipes-contrib</code>.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">composer require</span> symfony/mailer
+<span class="o">Symfony operations: 1 recipe (moyenne de 2 s)</span>
+<span class="o">  - Configuring symfony/mailer (&gt;=4.3): From github.com/symfony/recipes</span>
+<span class="c"># → config/packages/mailer.yaml créé, MAILER_DSN ajouté à .env : prêt à l'emploi</span>
+
+<span class="p">$</span> <span class="k">composer require</span> orm          <span class="c"># les "packs" : alias qui tirent plusieurs paquets</span>
+<span class="p">$</span> <span class="k">composer recipes</span>              <span class="c"># liste les recettes installées et leur état</span>
+<span class="p">$</span> <span class="k">composer recipes:update</span>       <span class="c"># met à jour une recette (diff façon git)</span></code></pre>
+
+  <div class="note">
+    <strong>Le fichier <code>symfony.lock</code></strong> (à committer) mémorise quelles recettes ont été
+    exécutées et dans quelle version. C'est lui qui permet à <code>composer recipes:update</code> de te
+    proposer un diff quand une recette évolue — très utilisé pendant les migrations (thème 08).
+  </div>
+
+  <h2 id="arborescence">La nouvelle arborescence</h2>
+  <p>La structure imposée par Flex depuis la 4.0, stable depuis :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Symfony 3</th><th>Aujourd'hui</th><th>Remarques</th></tr></thead>
+    <tbody>
+      <tr><td><code>app/config/</code></td><td><code>config/</code></td><td>Éclaté en <code>packages/</code>, <code>routes/</code>, <code>bundles.php</code>, <code>services.yaml</code></td></tr>
+      <tr><td><code>app/Resources/views/</code></td><td><code>templates/</code></td><td>Twig à la racine du projet</td></tr>
+      <tr><td><code>web/</code> + <code>app.php</code> / <code>app_dev.php</code></td><td><code>public/</code> + <code>index.php</code> unique</td><td>L'environnement vient d'<code>APP_ENV</code>, plus du front controller</td></tr>
+      <tr><td><code>src/AppBundle/</code></td><td><code>src/</code></td><td>Namespace <code>App\</code>, PSR-4, <strong>zéro bundle applicatif</strong></td></tr>
+      <tr><td><code>app/AppKernel.php</code></td><td><code>src/Kernel.php</code></td><td>~15 lignes grâce à <code>MicroKernelTrait</code></td></tr>
+      <tr><td><code>var/logs/</code></td><td><code>var/log/</code></td><td>Renommé (singulier)</td></tr>
+      <tr><td>—</td><td><code>assets/</code></td><td>Sources frontend (thème 07)</td></tr>
+      <tr><td><code>app/AppCache.php</code></td><td>—</td><td>Reverse proxy HTTP activable par config</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="warn">
+    <strong>Les bundles applicatifs sont morts.</strong> Un bundle ne sert plus qu'à <em>partager du code
+    entre projets</em> (vendors). Ton code métier vit dans <code>src/</code> sous <code>App\</code>, point.
+    Fini les <code>UserBundle</code>, <code>CoreBundle</code>, et leurs <code>Resources/config</code> —
+    et fini la question « dans quel bundle je mets ça ? ».
+  </div>
+
+  <h2 id="kernel">Le Kernel micro &amp; bundles.php</h2>
+  <p>Le <code>registerBundles()</code> de 40 lignes avec ses <code>if ($this-&gt;getEnvironment() == 'dev')</code>
+  est remplacé par un fichier de données, <code>config/bundles.php</code>, maintenu par Flex :</p>
+  <pre><code>&lt;?php <span class="c">// config/bundles.php — géré automatiquement par les recettes</span>
+return [
+    Symfony\Bundle\FrameworkBundle\FrameworkBundle::class =&gt; ['all' =&gt; true],
+    Symfony\Bundle\WebProfilerBundle\WebProfilerBundle::class =&gt; ['dev' =&gt; true, 'test' =&gt; true],
+    Doctrine\Bundle\DoctrineBundle\DoctrineBundle::class =&gt; ['all' =&gt; true],
+];</code></pre>
+  <p>Et <code>src/Kernel.php</code> se réduit à :</p>
+  <pre><code>&lt;?php
+namespace App;
+
+use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Component\HttpKernel\Kernel as BaseKernel;
+
+class Kernel extends BaseKernel
+{
+    use MicroKernelTrait;   <span class="c">// charge config/{packages,services,routes} par convention</span>
+}</code></pre>
+
+  <h2 id="config">config/ et les environnements</h2>
+  <p>Le monolithe <code>config.yml</code> + <code>config_dev.yml</code> + <code>config_prod.yml</code> est
+  éclaté : <strong>un fichier par paquet</strong> dans <code>config/packages/</code>, créé par la recette.
+  Les surcharges par environnement se font soit par sous-dossier (<code>config/packages/dev/</code>,
+  ancien style), soit — la manière moderne — par une section <code>when@env</code> dans le même fichier :</p>
+
+  <pre><code><span class="c"># config/packages/webpack_encore.yaml</span>
+webpack_encore:
+    output_path: '%kernel.project_dir%/public/build'
+
+<span class="h">when@prod</span>:
+    webpack_encore:
+        cache: true
+
+<span class="h">when@test</span>:
+    webpack_encore:
+        strict_mode: false</code></pre>
+
+  <div class="note">
+    <strong>Le XML applicatif est mort en 8.0.</strong> Symfony 8 ne supporte plus le XML pour configurer
+    une application (les bundles tiers peuvent encore en fournir). Les formats restants : YAML et PHP.
+    Le format PHP a gagné en puissance : classes de config fluides générées, autocomplétion complète dans
+    l'IDE, et depuis la 8.0 c'est la syntaxe PHP « moderne » qui est mise en avant.
+  </div>
+
+  <h2 id="env">.env : la fin de parameters.yml</h2>
+  <p>Le rituel <code>parameters.yml.dist</code> + questions interactives d'Incenteev à chaque
+  <code>composer install</code> a disparu. La configuration machine-dépendante passe par des
+  <strong>variables d'environnement</strong>, avec une convention de fichiers chargés dans cet ordre :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Fichier</th><th>Committé ?</th><th>Rôle</th></tr></thead>
+    <tbody>
+      <tr><td><code>.env</code></td><td>✅ oui</td><td>Valeurs par défaut de tous les env vars de l'appli</td></tr>
+      <tr><td><code>.env.local</code></td><td>❌ non</td><td>Surcharges propres à ta machine (remplace <code>parameters.yml</code>)</td></tr>
+      <tr><td><code>.env.dev</code> / <code>.env.test</code> / <code>.env.prod</code></td><td>✅ oui</td><td>Valeurs par défaut spécifiques à un environnement</td></tr>
+      <tr><td><code>.env.test.local</code> etc.</td><td>❌ non</td><td>Surcharge locale + environnement</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Côté config, on référence une variable avec la syntaxe <code>%env(...)%</code>, résolue
+  <em>à l'exécution</em> (pas à la compilation du conteneur) et transformable par des
+  <em>processors</em> :</p>
+  <pre><code><span class="c"># config/packages/doctrine.yaml</span>
+doctrine:
+    dbal:
+        url: '%env(resolve:DATABASE_URL)%'
+
+<span class="c"># processors chaînables : casting, parsing, lecture de fichier…</span>
+app.admin_ids: '%env(json:ADMIN_IDS)%'
+app.api_key:   '%env(trim:file:API_KEY_FILE)%'   <span class="c"># pratique avec Docker secrets</span>
+app.debug:     '%env(bool:APP_DEBUG)%'</code></pre>
+
+  <div class="tip">
+    <strong>En production</strong>, on ne déploie idéalement pas de fichier <code>.env</code> : on définit
+    de vraies variables d'environnement (unité systemd, config PHP-FPM, orchestrateur), ou on compile
+    <code>composer dump-env prod</code> qui génère un <code>.env.local.php</code> optimisé.
+    <code>SYMFONY_ENV</code>/<code>SYMFONY_DEBUG</code> s'appellent désormais <code>APP_ENV</code>/<code>APP_DEBUG</code>.
+  </div>
+
+  <h2 id="secrets">Le vault de secrets (4.4+)</h2>
+  <p>Pour les valeurs sensibles (clés API, DSN de prod), Symfony fournit un coffre chiffré
+  <strong>committable</strong> : les secrets sont chiffrés en asymétrique (libsodium), un trousseau par
+  environnement, seule la clé privée de prod doit être déployée hors dépôt :</p>
+  <pre><code><span class="p">$</span> <span class="k">bin/console</span> secrets:generate-keys           <span class="c"># crée config/secrets/&lt;env&gt;/</span>
+<span class="p">$</span> <span class="k">bin/console</span> secrets:set STRIPE_KEY           <span class="c"># chiffre et committe la valeur</span>
+<span class="p">$</span> <span class="k">bin/console</span> secrets:set STRIPE_KEY --env=prod
+<span class="p">$</span> <span class="k">bin/console</span> secrets:list --reveal
+
+<span class="c"># Dans la config, un secret se consomme exactement comme un env var :</span>
+stripe_key: '%env(STRIPE_KEY)%'    <span class="c"># .env.local &gt; env réel &gt; vault (ordre de priorité)</span></code></pre>
+
+  <h2 id="maker">MakerBundle : le nouveau générateur</h2>
+  <p>SensioGeneratorBundle (<code>generate:bundle</code>…) est remplacé par
+  <strong>symfony/maker-bundle</strong>, beaucoup plus complet et toujours à jour des dernières pratiques.
+  C'est aussi le meilleur outil d'apprentissage : génère, puis lis le code produit.</p>
+  <pre><code><span class="p">$</span> <span class="k">bin/console</span> list make
+make:controller          make:entity              make:crud
+make:form                make:command             make:subscriber
+make:user                make:auth                make:security:form-login
+make:registration-form   make:reset-password      make:message
+make:migration           make:test                make:voter …</code></pre>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Dans un projet jetable : <code>symfony new bac-a-sable --webapp &amp;&amp; cd bac-a-sable</code>.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Disséquer une recette Flex</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Installe <code>symfony/lock</code> puis identifie précisément tout ce que la recette a modifié
+      dans ton projet, sans utiliser <code>git status</code>. Ensuite désinstalle et vérifie que tout est
+      nettoyé.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">composer require</span> symfony/lock
+<span class="p">$</span> <span class="k">composer recipes</span> symfony/lock     <span class="c"># détail : fichiers copiés, env vars, bundles</span>
+<span class="c"># → config/packages/lock.yaml créé, LOCK_DSN ajouté à .env, entrée dans symfony.lock</span>
+<span class="p">$</span> <span class="k">composer remove</span> symfony/lock      <span class="c"># Flex "désexécute" la recette : config supprimée</span></code></pre>
+        <p>À retenir : <code>composer recipes &lt;paquet&gt;</code> montre la provenance (repo + version)
+        et permet <code>recipes:update</code> plus tard.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Traduire un parameters.yml</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Voici un extrait Symfony 3. Traduis-le en configuration moderne (fichiers <code>.env</code> +
+      référencement dans la config) :</p>
+      <pre><code><span class="c"># app/config/parameters.yml (Symfony 3)</span>
+parameters:
+    database_host: 127.0.0.1
+    database_name: shop
+    mailer_transport: smtp
+    mailer_host: mail.internal
+    payment_api_key: "s3cr3t"
+    items_per_page: 25</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c"># .env (défauts committés)</span>
+DATABASE_URL="mysql://app:!ChangeMe!@127.0.0.1:3306/shop?serverVersion=8.0"
+MAILER_DSN=smtp://mail.internal
+
+<span class="c"># .env.local (non committé) ou vault pour la clé :</span>
+<span class="p">$</span> <span class="k">bin/console</span> secrets:set PAYMENT_API_KEY</code></pre>
+        <p><code>items_per_page</code> n'est <em>pas</em> machine-dépendant : c'est un paramètre
+        applicatif, il va dans <code>config/services.yaml</code> sous <code>parameters:</code>
+        (<code>app.items_per_page: 25</code>). La règle : env var = varie selon la machine/l'env ;
+        paramètre = constant pour l'appli ; secret = sensible. Note aussi les DSN « tout-en-un »
+        (<code>DATABASE_URL</code>, <code>MAILER_DSN</code>) qui remplacent les paramètres éclatés
+        host/port/user.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">when@env en pratique</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Configure Monolog pour que : en dev, tout parte dans un fichier ; en prod, seules les erreurs
+      soient loguées via le handler <code>fingers_crossed</code>. Utilise un seul fichier
+      <code>monolog.yaml</code> avec <code>when@</code>. (Le fichier généré par la recette est déjà
+      proche — l'exercice est de le lire et le comprendre.)</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c"># config/packages/monolog.yaml</span>
+monolog:
+    channels: [deprecation]
+
+<span class="h">when@dev</span>:
+    monolog:
+        handlers:
+            main:
+                type: stream
+                path: '%kernel.logs_dir%/%kernel.environment%.log'
+                level: debug
+
+<span class="h">when@prod</span>:
+    monolog:
+        handlers:
+            main:
+                type: fingers_crossed
+                action_level: error
+                handler: nested
+            nested:
+                type: stream
+                path: php://stderr
+                level: debug</code></pre>
+        <p>La recette moderne route la prod vers <code>php://stderr</code> (12-factor, adapté aux
+        conteneurs) plutôt que vers <code>var/log/prod.log</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Le circuit complet d'un secret</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Crée un secret <code>DEMO_TOKEN</code> pour les environnements dev et prod avec des valeurs
+      différentes, injecte-le dans un service, et démontre l'ordre de priorité : que se passe-t-il si
+      <code>DEMO_TOKEN</code> existe aussi dans <code>.env.local</code> ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">bin/console</span> secrets:set DEMO_TOKEN              <span class="c"># env dev</span>
+<span class="p">$</span> <span class="k">bin/console</span> secrets:set DEMO_TOKEN --env=prod   <span class="c"># env prod (autre trousseau)</span>
+<span class="p">$</span> <span class="k">bin/console</span> debug:container --env-var=DEMO_TOKEN</code></pre>
+        <pre><code><span class="c">// injection dans un service (syntaxe attributs, détaillée au thème 03)</span>
+public function __construct(
+    #[Autowire(env: 'DEMO_TOKEN')] private string $token,
+) {}</code></pre>
+        <p>Priorité : <strong>env var réelle &gt; .env.local &gt; .env &gt; vault</strong>. Si
+        <code>DEMO_TOKEN</code> est dans <code>.env.local</code>, le vault est ignoré — c'est voulu :
+        on peut surcharger localement un secret sans toucher au coffre. En prod, seule
+        <code>config/secrets/prod/prod.decrypt.private.php</code> (ou l'env var
+        <code>SYMFONY_DECRYPTION_SECRET</code>) doit être présente sur le serveur, jamais dans Git.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/setup/flex.html">Upgrading Existing Applications to Symfony Flex</a> — la table de correspondance 3.x → structure Flex</li>
+    <li><a href="https://symfony.com/doc/current/configuration.html">Configuring Symfony</a> — config/, .env, env processors, priorités</li>
+    <li><a href="https://symfony.com/doc/current/configuration/secrets.html">How to Keep Sensitive Information Secret</a> — le vault</li>
+    <li><a href="https://symfonycasts.com/screencast/symfony4-upgrade">SymfonyCasts — Upgrade to Symfony 4 and Flex</a></li>
+    <li><a href="https://www.sitepoint.com/symfony-flex-paving-path-faster-better-symfony/">Symfony Flex: Paving the Path to a Faster, Better Symfony (SitePoint)</a></li>
+  </ul>
+
+  <div class="pager">
+    <a href="01-panorama.html"><span class="dir">← Thème précédent</span><span class="lbl">01 · Panorama 2017 → 2026</span></a>
+    <a class="next" href="03-conteneur-services.html"><span class="dir">Thème suivant →</span><span class="lbl">03 · Le conteneur moderne</span></a>
+  </div>
+
+</div>
+</body>
+</html>

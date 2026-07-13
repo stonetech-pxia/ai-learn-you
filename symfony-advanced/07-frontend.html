@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Frontend : d'Assetic à Symfony UX — Symfony 3 → 8</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 07 / 08</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 07</span>
+    <h1>Frontend : d'Assetic à Symfony UX</h1>
+    <p class="lead">En 2016 tu compilais tes assets avec Assetic et tu saupoudrais du jQuery. Depuis,
+    Symfony a traversé l'ère Webpack (Encore), puis en est <em>revenu</em> : la voie par défaut
+    aujourd'hui s'appelle <strong>AssetMapper</strong> — zéro Node, zéro bundler — complétée par
+    l'écosystème <strong>Symfony UX</strong> (Stimulus, Turbo, Live Components) pour faire du réactif
+    sans écrire d'API ni de SPA.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#histoire">Trois ères en dix ans</a></li>
+      <li><a href="#encore">Webpack Encore (l'ère Node)</a></li>
+      <li><a href="#assetmapper">AssetMapper : le retour au simple</a></li>
+      <li><a href="#stimulus">Symfony UX &amp; Stimulus</a></li>
+      <li><a href="#turbo">Turbo : la SPA sans SPA</a></li>
+      <li><a href="#live">Twig Components &amp; Live Components</a></li>
+      <li><a href="#choisir">Que choisir en 2026 ?</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ul>
+  </div>
+
+  <h2 id="histoire">Trois ères en dix ans</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Ère</th><th>Outil</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr><td>2011–2017</td><td><strong>Assetic</strong> (filtres PHP : less, uglify…)</td><td>Mort avec Symfony 4</td></tr>
+      <tr><td>2017–2023</td><td><strong>Webpack Encore</strong> : wrapper PHP-friendly autour de Webpack, npm/yarn requis</td><td>Maintenu, mais plus le défaut</td></tr>
+      <tr><td>2023–…</td><td><strong>AssetMapper</strong> (6.3+) : importmaps natives du navigateur, pas de build</td><td>Recommandé par défaut</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Le raisonnement du retour en arrière : les navigateurs modernes savent charger des modules ES
+  nativement (<code>import</code> + importmaps), HTTP/2 rend le bundling moins crucial, donc pour la
+  majorité des applis Symfony (du HTML enrichi, pas une SPA), la chaîne Node/Webpack était devenue un
+  coût sans bénéfice.</p>
+
+  <h2 id="encore">Webpack Encore : à connaître, encore présent sur les projets existants</h2>
+  <pre><code><span class="c">// webpack.config.js — l'API fluide d'Encore</span>
+Encore
+    .setOutputPath('public/build/')
+    .setPublicPath('/build')
+    .addEntry('app', './assets/app.js')
+    .enableStimulusBridge('./assets/controllers.json')
+    .enableSassLoader()
+    .enableVersioning()      <span class="c">// app.a1b2c3.js + manifest.json</span>
+;</code></pre>
+  <p>Côté Twig : <code>{{ encore_entry_script_tags('app') }}</code>. Si tu reprends un projet 2018–2023,
+  c'est probablement ça que tu trouveras. Ça fonctionne toujours très bien — pas d'urgence à migrer,
+  mais les nouveaux projets partent sur AssetMapper.</p>
+
+  <h2 id="assetmapper">AssetMapper : le retour au simple</h2>
+  <p>Principe : tes fichiers dans <code>assets/</code> sont exposés tels quels (versionnés par hash),
+  et les dépendances JS sont déclarées dans une <strong>importmap</strong> gérée par la console —
+  les paquets sont téléchargés dans <code>assets/vendor/</code> (committables), <em>sans npm</em> :</p>
+  <pre><code><span class="p">$</span> <span class="k">composer require</span> symfony/asset-mapper
+<span class="p">$</span> <span class="k">bin/console</span> importmap:require bootstrap        <span class="c"># télécharge depuis jsDelivr</span>
+<span class="p">$</span> <span class="k">bin/console</span> importmap:require chart.js
+<span class="p">$</span> <span class="k">bin/console</span> importmap:outdated                 <span class="c"># audit des versions</span>
+<span class="p">$</span> <span class="k">bin/console</span> asset-map:compile                  <span class="c"># au déploiement : copie versionnée dans public/</span></code></pre>
+  <pre><code><span class="c">// assets/app.js — des modules ES standards</span>
+import 'bootstrap';
+import Chart from 'chart.js';
+
+<span class="c">{# base.html.twig — UNE ligne remplace tous les tags script/link #}</span>
+{{ importmap('app') }}</code></pre>
+  <div class="note">
+    <strong>Et le CSS ?</strong> <code>&lt;link&gt;</code> classiques via <code>{{ asset('styles/app.css') }}</code>
+    (versionné automatiquement). Pour Sass ou Tailwind, des ponts existent
+    (<code>symfonycasts/sass-bundle</code>, <code>symfonycasts/tailwind-bundle</code>) qui exécutent le
+    binaire sans Node. Besoin de React/Vue/TypeScript avec un vrai build ? Encore (ou Vite via des
+    bundles communautaires) reste le bon choix.
+  </div>
+
+  <h2 id="stimulus">Symfony UX &amp; Stimulus : le JavaScript rangé</h2>
+  <p>L'initiative <strong>Symfony UX</strong> (2020) standardise le JS des applis Symfony autour de
+  <strong>Stimulus</strong> (framework léger de Basecamp) : des petits contrôleurs JS attachés au HTML
+  par des attributs <code>data-controller</code>, avec un pont Twig :</p>
+  <pre><code><span class="c">// assets/controllers/clipboard_controller.js</span>
+import { Controller } from '@hotwired/stimulus';
+
+export default class extends Controller {
+    static targets = ['source'];
+
+    copy() {
+        navigator.clipboard.writeText(this.sourceTarget.value);
+    }
+}</code></pre>
+  <pre><code>{# Twig — les helpers de StimulusBundle #}
+&lt;div {{ stimulus_controller('clipboard') }}&gt;
+    &lt;input type="text" value="{{ apiKey }}" {{ stimulus_target('clipboard', 'source') }}&gt;
+    &lt;button {{ stimulus_action('clipboard', 'copy') }}&gt;Copier&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+  <p>Autour de ça, une galaxie de paquets <code>symfony/ux-*</code> prêts à l'emploi : Chart.js, carte
+  (Leaflet/Google Maps), dropzone, lazy-image, autocomplete (Tom Select), React/Vue/Svelte embarqués,
+  et <code>ux.symfony.com</code> comme vitrine.</p>
+
+  <h2 id="turbo">Turbo : la SPA sans SPA</h2>
+  <p><strong>symfony/ux-turbo</strong> intègre Hotwire Turbo : le HTML reste roi, Turbo intercepte les
+  navigations et les formulaires pour ne remplacer que ce qui change :</p>
+  <ul>
+    <li><strong>Turbo Drive</strong> : toutes les navigations passent en fetch + remplacement du
+    <code>&lt;body&gt;</code> — sensation SPA gratuite (c'est lui qui impose le statut 422 sur les
+    formulaires invalides, vu au thème 04).</li>
+    <li><strong>Turbo Frames</strong> : <code>&lt;turbo-frame id="cart"&gt;</code> — seule cette zone
+    se recharge quand on clique dedans.</li>
+    <li><strong>Turbo Streams</strong> : le serveur pousse des fragments HTML (append, replace,
+    remove…) — en réponse à un formulaire, ou en <em>temps réel</em> via Mercure
+    (<code>symfony/mercure-bundle</code>, protocole SSE, intégré à la plateforme).</li>
+  </ul>
+
+  <h2 id="live">Twig Components &amp; Live Components</h2>
+  <p>Le sommet de la pile UX. Les <strong>Twig Components</strong> : des composants de template avec
+  une classe PHP derrière, syntaxe HTML-like :</p>
+  <pre><code>#[AsTwigComponent]
+final class Alert
+{
+    public string $type = 'info';
+    public string $message;
+}
+
+{# usage : #}
+&lt;twig:Alert type="danger" message="Stock épuisé" /&gt;</code></pre>
+  <p>Les <strong>Live Components</strong> les rendent interactifs : les propriétés annotées
+  <code>#[LiveProp]</code> se synchronisent avec le navigateur via AJAX, le composant se re-rend côté
+  serveur — de l'interactivité riche <em>sans écrire une ligne de JavaScript</em> :</p>
+  <pre><code>#[AsLiveComponent]
+final class ProductSearch
+{
+    use DefaultActionTrait;
+
+    #[LiveProp(writable: true)]
+    public string $query = '';
+
+    public function __construct(private readonly ProductRepository $products) {}
+
+    public function getResults(): array
+    {
+        return $this-&gt;products-&gt;search($this-&gt;query);   <span class="c">// re-rendu à chaque frappe</span>
+    }
+}</code></pre>
+  <pre><code>{# templates/components/ProductSearch.html.twig #}
+&lt;div {{ attributes }}&gt;
+    &lt;input data-model="query" placeholder="Rechercher…"&gt;
+    &lt;ul&gt;
+        {% for product in this.results %}&lt;li&gt;{{ product.name }}&lt;/li&gt;{% endfor %}
+    &lt;/ul&gt;
+&lt;/div&gt;</code></pre>
+
+  <h2 id="choisir">Que choisir en 2026 ?</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Besoin</th><th>Réponse 2026</th></tr></thead>
+    <tbody>
+      <tr><td>Appli classique rendue serveur</td><td>AssetMapper + Stimulus + Turbo</td></tr>
+      <tr><td>Interactivité riche (recherche live, formulaires dynamiques)</td><td>+ Live Components</td></tr>
+      <tr><td>Temps réel (notifications, collaboratif)</td><td>+ Mercure (Turbo Streams)</td></tr>
+      <tr><td>Vraie SPA / équipe front dédiée</td><td>API (API Platform) + framework JS séparé — Symfony reste le backend</td></tr>
+      <tr><td>Projet existant sous Encore</td><td>Garder Encore ; migration AssetMapper possible mais non urgente</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">AssetMapper sans Node</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Dans un projet neuf : vérifie qu'AssetMapper est actif, ajoute Bootstrap via l'importmap, et
+      utilise-le dans <code>base.html.twig</code>. Prouve qu'aucun <code>node_modules/</code> n'existe.
+      Où sont physiquement les fichiers de Bootstrap ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">bin/console</span> importmap:require bootstrap
+<span class="p">$</span> <span class="k">cat</span> importmap.php                    <span class="c"># la carte des imports, committée</span>
+<span class="p">$</span> <span class="k">ls</span> assets/vendor/bootstrap/          <span class="c"># les fichiers téléchargés, committables</span></code></pre>
+        <pre><code><span class="c">// assets/app.js</span>
+import 'bootstrap';
+import 'bootstrap/dist/css/bootstrap.min.css';   <span class="c">// oui, le CSS s'importe aussi</span></code></pre>
+        <p><code>{{ importmap('app') }}</code> dans le <code>&lt;head&gt;</code> génère l'importmap +
+        les préchargements. En dev les fichiers sont servis à la volée ; en prod
+        <code>asset-map:compile</code> écrit tout dans <code>public/assets/</code> avec hash. Ni npm,
+        ni webpack, ni build watcher.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Un contrôleur Stimulus utile</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris un contrôleur Stimulus <code>char-count</code> qui affiche en direct le nombre de
+      caractères restants sous un <code>&lt;textarea&gt;</code> (max 280). Branche-le avec les helpers
+      Twig.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// assets/controllers/char_count_controller.js</span>
+import { Controller } from '@hotwired/stimulus';
+
+export default class extends Controller {
+    static targets = ['input', 'counter'];
+    static values = { max: { type: Number, default: 280 } };
+
+    connect() { this.update(); }
+
+    update() {
+        const left = this.maxValue - this.inputTarget.value.length;
+        this.counterTarget.textContent = `${left} caractères restants`;
+        this.counterTarget.classList.toggle('text-danger', left &lt; 0);
+    }
+}</code></pre>
+        <pre><code>&lt;div {{ stimulus_controller('char-count', { max: 280 }) }}&gt;
+    &lt;textarea {{ stimulus_target('char-count', 'input') }}
+              {{ stimulus_action('char-count', 'update', 'input') }}&gt;&lt;/textarea&gt;
+    &lt;small {{ stimulus_target('char-count', 'counter') }}&gt;&lt;/small&gt;
+&lt;/div&gt;</code></pre>
+        <p>Le fichier est chargé automatiquement (convention <code>assets/controllers/*_controller.js</code>),
+        aucune registration manuelle.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Recherche live sans JavaScript</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Avec <code>symfony/ux-live-component</code>, construis une recherche instantanée sur ton
+      entité <code>Book</code> (EX 3 du thème 04) : un champ texte, la liste se met à jour à la frappe,
+      avec un debounce de 300 ms. Compte les lignes de JS écrites.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">composer require</span> symfony/ux-live-component</code></pre>
+        <pre><code>#[AsLiveComponent]
+final class BookSearch
+{
+    use DefaultActionTrait;
+
+    #[LiveProp(writable: true)]
+    public string $query = '';
+
+    public function __construct(private readonly BookRepository $books) {}
+
+    /** @return Book[] */
+    public function getBooks(): array
+    {
+        return '' === $this-&gt;query
+            ? []
+            : $this-&gt;books-&gt;createQueryBuilder('b')
+                -&gt;where('b.title LIKE :q')-&gt;setParameter('q', '%'.$this-&gt;query.'%')
+                -&gt;getQuery()-&gt;getResult();
+    }
+}</code></pre>
+        <pre><code>{# templates/components/BookSearch.html.twig #}
+&lt;div {{ attributes }}&gt;
+    &lt;input data-model="debounce(300)|query" placeholder="Titre…"&gt;
+    &lt;ul&gt;
+        {% for book in this.books %}&lt;li&gt;{{ book.title }}&lt;/li&gt;{% endfor %}
+    &lt;/ul&gt;
+&lt;/div&gt;
+
+{# n'importe quelle page : #}
+&lt;twig:BookSearch /&gt;</code></pre>
+        <p>Lignes de JS écrites : <strong>zéro</strong>. À chaque frappe (debounced), le composant
+        envoie l'état au serveur, qui re-rend le template et renvoie le HTML diffé. C'est le pattern
+        qui remplace 80 % des besoins « il nous faut du React » sur une appli de gestion.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2 id="sources">Sources</h2>
+  <ul>
+    <li><a href="https://symfony.com/doc/current/frontend.html">Front-end Tools: Handling CSS &amp; JavaScript</a> — le comparatif officiel AssetMapper vs Encore</li>
+    <li><a href="https://symfony.com/doc/current/frontend/asset_mapper.html">AssetMapper: Simple, Modern CSS &amp; JavaScript</a></li>
+    <li><a href="https://ux.symfony.com">ux.symfony.com</a> — démos de tous les paquets UX</li>
+    <li><a href="https://symfony.com/bundles/ux-turbo/current/index.html">Symfony UX Turbo</a> et <a href="https://symfony.com/bundles/ux-live-component/current/index.html">Live Components</a></li>
+    <li><a href="https://symfony.com/blog/symfony-6-3-curated-new-features">Symfony 6.3 curated new features</a> — l'arrivée d'AssetMapper</li>
+  </ul>
+
+  <div class="pager">
+    <a href="06-nouveaux-composants.html"><span class="dir">← Thème précédent</span><span class="lbl">06 · Les nouveaux composants</span></a>
+    <a class="next" href="08-migrer.html"><span class="dir">Thème suivant →</span><span class="lbl">08 · Migrer une appli 3.4 → aujourd'hui</span></a>
+  </div>
+
+</div>
+</body>
+</html>
