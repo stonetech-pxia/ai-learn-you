@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · Tests automatisés — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 09 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 09</span>
+    <h1>Tests automatisés</h1>
+    <p class="lead">xUnit est à .NET ce que PHPUnit est à PHP et Jest à JavaScript. Mais .NET offre
+    quelque chose de rare : la capacité de démarrer <em>toute</em> ton API en mémoire et de la tester
+    par HTTP, en quelques millisecondes.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#mise-en-place">Mise en place</a></li>
+      <li><a href="#premier-test">Premier test</a></li>
+      <li><a href="#assertions">Assertions</a></li>
+      <li><a href="#parametres">Tests paramétrés</a></li>
+      <li><a href="#doublures">Doublures de test</a></li>
+      <li><a href="#integration">Tests d'intégration d'API</a></li>
+      <li><a href="#base">Tester avec une vraie base</a></li>
+      <li><a href="#bonnes-pratiques">Ce qui distingue un bon test</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="mise-en-place">Mise en place</h2>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet new</span> xunit -o tests/Boutique.Tests
+<span class="p">$</span> <span class="k">dotnet sln</span> add tests/Boutique.Tests
+<span class="p">$</span> <span class="k">dotnet add</span> tests/Boutique.Tests <span class="k">reference</span> src/Boutique.Api
+
+<span class="p">$</span> <span class="k">dotnet test</span>                          <span class="c"># lance tous les tests</span>
+<span class="p">$</span> <span class="k">dotnet test</span> --filter <span class="o">"Calculer"</span>     <span class="c"># filtre par nom</span>
+<span class="p">$</span> <span class="k">dotnet watch test</span>                    <span class="c"># relance à chaque sauvegarde</span></code></pre>
+
+  <p>Les paquets utiles au-delà du modèle par défaut :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet add package</span> FluentAssertions               <span class="c"># assertions lisibles</span>
+<span class="p">$</span> <span class="k">dotnet add package</span> NSubstitute                    <span class="c"># doublures (mocks)</span>
+<span class="p">$</span> <span class="k">dotnet add package</span> Microsoft.AspNetCore.Mvc.Testing  <span class="c"># API en mémoire</span>
+<span class="p">$</span> <span class="k">dotnet add package</span> Testcontainers.PostgreSql      <span class="c"># base réelle jetable</span></code></pre>
+
+  <div class="php">
+    <strong>Face à PHPUnit / Jest.</strong> Pas de fichier de configuration, pas de
+    <code>phpunit.xml</code>. <code>dotnet test</code> découvre les tests par réflexion. Une classe de
+    test est une classe normale ; une méthode <code>[Fact]</code> est un test. Le constructeur joue le
+    rôle de <code>setUp()</code>, et une nouvelle instance de la classe est créée <strong>pour chaque
+    test</strong> — l'isolation est garantie par construction.
+  </div>
+
+  <h2 id="premier-test">Premier test</h2>
+
+  <pre><code><span class="k">public class</span> <span class="h">CalculatriceTests</span>
+{
+    [<span class="h">Fact</span>]
+    <span class="k">public void</span> Additionner_DeuxEntiers_RetourneLaSomme()
+    {
+        <span class="c">// Arrange — préparer</span>
+        <span class="k">var</span> calc = <span class="k">new</span> <span class="h">Calculatrice</span>();
+
+        <span class="c">// Act — agir</span>
+        <span class="k">int</span> resultat = calc.Additionner(<span class="n">2</span>, <span class="n">40</span>);
+
+        <span class="c">// Assert — vérifier</span>
+        <span class="h">Assert</span>.Equal(<span class="n">42</span>, resultat);
+    }
+}</code></pre>
+
+  <p>La convention de nommage la plus répandue :
+  <code>Methode_Condition_ComportementAttendu</code>. Le nom du test doit se lire comme une phrase et
+  te dire, en cas d'échec, ce qui est cassé — sans ouvrir le code.</p>
+
+  <div class="warn">
+    <strong>Le constructeur, pas <code>[SetUp]</code>.</strong> xUnit n'a pas d'attribut de setup :
+    utilise le constructeur. Pour le teardown, implémente <code>IDisposable</code>. Et surtout, xUnit
+    <strong>instancie la classe une fois par méthode de test</strong> : un champ modifié par un test
+    n'affecte jamais le suivant. Si tu viens de PHPUnit où <code>$this</code> persiste au sein d'une
+    classe, c'est une différence à intégrer.
+  </div>
+
+  <h2 id="assertions">Assertions</h2>
+
+  <pre><code><span class="h">Assert</span>.Equal(attendu, obtenu);
+<span class="h">Assert</span>.NotEqual(a, b);
+<span class="h">Assert</span>.True(condition);
+<span class="h">Assert</span>.Null(objet);       <span class="h">Assert</span>.NotNull(objet);
+<span class="h">Assert</span>.Empty(liste);       <span class="h">Assert</span>.Single(liste);
+<span class="h">Assert</span>.Contains(<span class="n">3</span>, liste);
+<span class="h">Assert</span>.IsType&lt;<span class="h">Chien</span>&gt;(animal);
+
+<span class="c">// Exceptions</span>
+<span class="k">var</span> ex = <span class="h">Assert</span>.Throws&lt;<span class="h">ArgumentException</span>&gt;(() =&gt; calc.Diviser(<span class="n">1</span>, <span class="n">0</span>));
+<span class="h">Assert</span>.Equal(<span class="o">"Division par zéro"</span>, ex.Message);
+
+<span class="k">await</span> <span class="h">Assert</span>.ThrowsAsync&lt;<span class="h">HttpRequestException</span>&gt;(() =&gt; client.ObtenirAsync(url));
+
+<span class="c">// Nombres flottants : jamais Equal strict</span>
+<span class="h">Assert</span>.Equal(<span class="n">0.3</span>, x, precision: <span class="n">10</span>);</code></pre>
+
+  <p>FluentAssertions rend les échecs beaucoup plus lisibles :</p>
+
+  <pre><code>resultat.Should().Be(<span class="n">42</span>);
+nom.Should().StartWith(<span class="o">"Pen"</span>).And.HaveLength(<span class="n">6</span>);
+liste.Should().HaveCount(<span class="n">3</span>).And.Contain(x =&gt; x.Actif);
+client.Should().BeEquivalentTo(attendu);          <span class="c">// compare propriété par propriété</span>
+action.Should().Throw&lt;<span class="h">ArgumentException</span>&gt;()
+      .WithMessage(<span class="o">"*zéro*"</span>);</code></pre>
+
+  <p>Comparez les messages d'échec. <code>Assert.Equal</code> :
+  <code>Assert.Equal() Failure: Values differ. Expected: 42, Actual: 41</code>. FluentAssertions :
+  <code>Expected resultat to be 42, but found 41.</code> Sur un objet complexe, l'écart est encore plus
+  net : FluentAssertions te dit <em>quelle propriété</em> diffère.</p>
+
+  <h2 id="parametres">Tests paramétrés</h2>
+
+  <pre><code><span class="c">// Cas en ligne, pour des valeurs simples</span>
+[<span class="h">Theory</span>]
+[<span class="h">InlineData</span>(<span class="n">2</span>, <span class="n">3</span>, <span class="n">5</span>)]
+[<span class="h">InlineData</span>(<span class="n">-1</span>, <span class="n">1</span>, <span class="n">0</span>)]
+[<span class="h">InlineData</span>(<span class="n">0</span>, <span class="n">0</span>, <span class="n">0</span>)]
+<span class="k">public void</span> Additionner_Cas_RetourneLaSomme(<span class="k">int</span> a, <span class="k">int</span> b, <span class="k">int</span> attendu)
+    =&gt; <span class="h">Assert</span>.Equal(attendu, <span class="k">new</span> <span class="h">Calculatrice</span>().Additionner(a, b));</code></pre>
+
+  <p>Chaque <code>InlineData</code> est un test <strong>indépendant</strong> : trois lignes dans le
+  rapport, trois échecs possibles.</p>
+
+  <pre><code><span class="c">// Données complexes : MemberData</span>
+<span class="k">public static</span> <span class="h">TheoryData</span>&lt;<span class="h">Client</span>, <span class="k">bool</span>&gt; CasEligibilite =&gt; <span class="k">new</span>()
+{
+    { <span class="k">new</span> <span class="h">Client</span>(<span class="o">"A"</span>, Age: <span class="n">17</span>, Solde: <span class="n">1000</span>m), <span class="k">false</span> },
+    { <span class="k">new</span> <span class="h">Client</span>(<span class="o">"B"</span>, Age: <span class="n">18</span>, Solde: <span class="n">0</span>m),    <span class="k">false</span> },
+    { <span class="k">new</span> <span class="h">Client</span>(<span class="o">"C"</span>, Age: <span class="n">25</span>, Solde: <span class="n">500</span>m),  <span class="k">true</span>  },
+};
+
+[<span class="h">Theory</span>]
+[<span class="h">MemberData</span>(nameof(CasEligibilite))]
+<span class="k">public void</span> EstEligible_SelonAgeEtSolde(<span class="h">Client</span> c, <span class="k">bool</span> attendu)
+    =&gt; <span class="h">Assert</span>.Equal(attendu, c.EstEligible());</code></pre>
+
+  <h2 id="doublures">Doublures de test</h2>
+  <p>Pour tester une classe en isolation, on remplace ses dépendances. C'est <em>exactement</em>
+  pourquoi on dépend d'interfaces (thème 03).</p>
+
+  <pre><code><span class="k">using</span> <span class="h">NSubstitute</span>;
+
+[<span class="h">Fact</span>]
+<span class="k">public async</span> <span class="h">Task</span> Valider_CommandeExistante_EnvoieUnEmail()
+{
+    <span class="c">// Arrange</span>
+    <span class="k">var</span> depot = <span class="h">Substitute</span>.For&lt;<span class="h">IDepotCommande</span>&gt;();
+    <span class="k">var</span> email = <span class="h">Substitute</span>.For&lt;<span class="h">IEnvoyeurEmail</span>&gt;();
+
+    depot.TrouverAsync(<span class="n">42</span>, <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;())
+         .Returns(<span class="k">new</span> <span class="h">Commande</span>(<span class="n">42</span>, <span class="o">"p@ex.com"</span>));
+
+    <span class="k">var</span> service = <span class="k">new</span> <span class="h">ServiceCommande</span>(depot, email, <span class="h">NullLogger</span>&lt;<span class="h">ServiceCommande</span>&gt;.Instance);
+
+    <span class="c">// Act</span>
+    <span class="k">await</span> service.ValiderAsync(<span class="n">42</span>, <span class="h">CancellationToken</span>.None);
+
+    <span class="c">// Assert : vérifier l'interaction</span>
+    <span class="k">await</span> email.Received(<span class="n">1</span>).EnvoyerAsync(
+        <span class="o">"p@ex.com"</span>, <span class="h">Arg</span>.Is&lt;<span class="k">string</span>&gt;(s =&gt; s.Contains(<span class="o">"Confirmée"</span>)), <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;());
+}</code></pre>
+
+  <p><code>NullLogger&lt;T&gt;.Instance</code> est un logger qui n'écrit rien : à préférer à un mock de
+  <code>ILogger</code>, qu'on ne vérifie jamais.</p>
+
+  <div class="danger">
+    <strong>Ne teste pas l'implémentation.</strong> Vérifier « la méthode X a été appelée deux fois avec
+    tel argument » couple ton test aux détails internes. Refactorer sans changer le comportement casse
+    le test — c'est le signe d'un mauvais test. Vérifie les <em>interactions avec le monde extérieur</em>
+    (un email est parti, une ligne est en base) et les <em>valeurs retournées</em>. Le reste est du
+    bruit.
+  </div>
+
+  <h2 id="integration">Tests d'intégration d'API</h2>
+  <p>C'est la meilleure fonctionnalité de test de l'écosystème .NET.
+  <code>WebApplicationFactory</code> démarre ton application <strong>entière</strong> — pipeline, DI,
+  routage, sérialisation — en mémoire, sans port réseau ni processus séparé. Un test complet prend
+  quelques millisecondes.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">ProduitsApiTests</span>(<span class="h">WebApplicationFactory</span>&lt;<span class="h">Program</span>&gt; usine)
+    : <span class="h">IClassFixture</span>&lt;<span class="h">WebApplicationFactory</span>&lt;<span class="h">Program</span>&gt;&gt;
+{
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> GET_produits_retourne_200_et_du_json()
+    {
+        <span class="h">HttpClient</span> client = usine.CreateClient();
+
+        <span class="h">HttpResponseMessage</span> reponse = <span class="k">await</span> client.GetAsync(<span class="o">"/produits"</span>);
+
+        reponse.StatusCode.Should().Be(<span class="h">HttpStatusCode</span>.OK);
+        reponse.Content.Headers.ContentType!.MediaType.Should().Be(<span class="o">"application/json"</span>);
+
+        <span class="k">var</span> produits = <span class="k">await</span> reponse.Content.ReadFromJsonAsync&lt;<span class="h">List</span>&lt;<span class="h">Produit</span>&gt;&gt;();
+        produits.Should().NotBeNull();
+    }
+
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> GET_produit_inexistant_retourne_404()
+    {
+        <span class="k">var</span> reponse = <span class="k">await</span> usine.CreateClient().GetAsync(<span class="o">"/produits/999999"</span>);
+        reponse.StatusCode.Should().Be(<span class="h">HttpStatusCode</span>.NotFound);
+    }
+}</code></pre>
+
+  <p>Si ton <code>Program.cs</code> utilise les top-level statements, la classe <code>Program</code>
+  est <code>internal</code>. Rends-la visible au projet de test :</p>
+
+  <pre><code><span class="c">// À la fin de Program.cs</span>
+<span class="k">public partial class</span> <span class="h">Program</span> { }</code></pre>
+
+  <h3>Remplacer un service pour le test</h3>
+  <pre><code><span class="k">public class</span> <span class="h">UsineTest</span> : <span class="h">WebApplicationFactory</span>&lt;<span class="h">Program</span>&gt;
+{
+    <span class="k">protected override void</span> ConfigureWebHost(<span class="h">IWebHostBuilder</span> builder)
+    {
+        builder.ConfigureTestServices(services =&gt;
+        {
+            <span class="c">// On remplace l'envoyeur SMTP réel par une doublure</span>
+            services.RemoveAll&lt;<span class="h">IEnvoyeurEmail</span>&gt;();
+            services.AddSingleton&lt;<span class="h">IEnvoyeurEmail</span>, <span class="h">EnvoyeurEnMemoire</span>&gt;();
+        });
+
+        builder.UseEnvironment(<span class="o">"Testing"</span>);
+    }
+}</code></pre>
+
+  <p><code>ConfigureTestServices</code> s'exécute <em>après</em> le <code>Program.cs</code> : tes
+  remplacements gagnent toujours.</p>
+
+  <h2 id="base">Tester avec une vraie base</h2>
+  <p>Il existe un fournisseur EF « InMemory ». <strong>Ne l'utilise pas.</strong> Il n'a ni contraintes
+  d'unicité, ni clés étrangères, ni transactions, et ne traduit pas le SQL. Un test qui passe avec lui
+  peut échouer en production.</p>
+
+  <p>Deux options honnêtes :</p>
+
+  <pre><code><span class="c">// 1. SQLite en mémoire — rapide, vrai moteur SQL relationnel</span>
+<span class="k">var</span> connexion = <span class="k">new</span> <span class="h">SqliteConnection</span>(<span class="o">"DataSource=:memory:"</span>);
+connexion.Open();                    <span class="c">// la base vit tant que la connexion est ouverte</span>
+
+<span class="k">var</span> options = <span class="k">new</span> <span class="h">DbContextOptionsBuilder</span>&lt;<span class="h">BoutiqueContext</span>&gt;()
+    .UseSqlite(connexion)
+    .Options;
+
+<span class="k">using var</span> db = <span class="k">new</span> <span class="h">BoutiqueContext</span>(options);
+<span class="k">await</span> db.Database.EnsureCreatedAsync();</code></pre>
+
+  <pre><code><span class="c">// 2. Testcontainers — le VRAI moteur de production, dans Docker</span>
+<span class="k">public class</span> <span class="h">BaseFixture</span> : <span class="h">IAsyncLifetime</span>
+{
+    <span class="k">private readonly</span> <span class="h">PostgreSqlContainer</span> _pg = <span class="k">new</span> <span class="h">PostgreSqlBuilder</span>()
+        .WithImage(<span class="o">"postgres:17-alpine"</span>)
+        .Build();
+
+    <span class="k">public string</span> ChaineConnexion =&gt; _pg.GetConnectionString();
+
+    <span class="k">public</span> <span class="h">Task</span> InitializeAsync() =&gt; _pg.StartAsync();
+    <span class="k">public</span> <span class="h">Task</span> DisposeAsync() =&gt; _pg.DisposeAsync().AsTask();
+}</code></pre>
+
+  <div class="tip">
+    <strong>Le bon compromis.</strong> SQLite en mémoire pour les tests rapides et nombreux de logique
+    d'accès aux données. Testcontainers avec le moteur réel pour les tests qui touchent au SQL spécifique
+    (migrations, types <code>jsonb</code>, contraintes, index). Jamais InMemory : il te ment.
+  </div>
+
+  <h2 id="bonnes-pratiques">Ce qui distingue un bon test</h2>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Bon test</th><th>Mauvais test</th></tr></thead>
+    <tbody>
+      <tr><td>Teste un comportement observable</td><td>Teste une méthode privée</td></tr>
+      <tr><td>Survit à un refactoring</td><td>Casse quand on renomme une variable</td></tr>
+      <tr><td>Une raison d'échouer</td><td>Vingt assertions sans rapport</td></tr>
+      <tr><td>Nom qui explique l'échec</td><td><code>Test1</code>, <code>TestProduit</code></td></tr>
+      <tr><td>Indépendant, exécutable seul</td><td>Dépend de l'ordre ou d'un état partagé</td></tr>
+      <tr><td>Déterministe</td><td>Utilise <code>DateTime.Now</code> ou un vrai réseau</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Le temps qui passe est la première source de tests instables. Injecte-le :</p>
+
+  <pre><code><span class="c">// .NET 8+ fournit l'abstraction TimeProvider</span>
+<span class="k">public class</span> <span class="h">ServiceAbonnement</span>(<span class="h">TimeProvider</span> temps)
+{
+    <span class="k">public bool</span> EstExpire(<span class="h">Abonnement</span> a) =&gt; a.FinLe &lt; temps.GetUtcNow();
+}
+
+<span class="c">// En test :</span>
+<span class="k">var</span> faux = <span class="k">new</span> <span class="h">FakeTimeProvider</span>(<span class="k">new</span> <span class="h">DateTimeOffset</span>(<span class="n">2026</span>, <span class="n">7</span>, <span class="n">9</span>, <span class="n">0</span>, <span class="n">0</span>, <span class="n">0</span>, <span class="h">TimeSpan</span>.Zero));
+<span class="k">var</span> service = <span class="k">new</span> <span class="h">ServiceAbonnement</span>(faux);
+faux.Advance(<span class="h">TimeSpan</span>.FromDays(<span class="n">31</span>));       <span class="c">// on fait avancer le temps</span></code></pre>
+
+  <h3>Couverture de code</h3>
+  <pre><code><span class="p">$</span> <span class="k">dotnet test</span> --collect:<span class="o">"XPlat Code Coverage"</span>
+<span class="p">$</span> <span class="k">dotnet tool install</span> -g dotnet-reportgenerator-globaltool
+<span class="p">$</span> <span class="k">reportgenerator</span> -reports:<span class="o">"**/coverage.cobertura.xml"</span> -targetdir:rapport</code></pre>
+
+  <div class="warn">
+    <strong>La couverture est un indicateur, pas un objectif.</strong> 100 % de couverture avec zéro
+    assertion utile ne prouve rien. Une couverture qui <em>chute</em> sur un module critique est un
+    signal. Un chiffre imposé par la hiérarchie produit des tests écrits pour le chiffre.
+  </div>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Une instance de classe par test, isolation gratuite.
+    <code>[Theory]</code> pour multiplier les cas. Doublures via interfaces, et vérifie le comportement
+    plutôt que les appels. <code>WebApplicationFactory</code> teste toute l'API en mémoire — utilise-la
+    massivement. Jamais EF InMemory. Injecte le temps.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Tester une règle de calcul</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Une classe <code>Remise</code> applique : 0 % en dessous de 100 €, 5 % de 100 à 499 €, 10 % à
+      partir de 500 €. Écris un <code>[Theory]</code> couvrant les bornes exactes (99, 100, 499, 500) et
+      le cas d'un montant négatif (qui doit lever <code>ArgumentOutOfRangeException</code>).</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public static class</span> <span class="h">Remise</span>
+{
+    <span class="k">public static decimal</span> Appliquer(<span class="k">decimal</span> montant) =&gt; montant <span class="k">switch</span>
+    {
+        &lt; <span class="n">0</span>    =&gt; <span class="k">throw new</span> <span class="h">ArgumentOutOfRangeException</span>(nameof(montant)),
+        &lt; <span class="n">100</span>  =&gt; montant,
+        &lt; <span class="n">500</span>  =&gt; montant * <span class="n">0.95</span>m,
+        _      =&gt; montant * <span class="n">0.90</span>m
+    };
+}</code></pre>
+        <pre><code><span class="k">public class</span> <span class="h">RemiseTests</span>
+{
+    [<span class="h">Theory</span>]
+    [<span class="h">InlineData</span>(<span class="n">0</span>,   <span class="n">0</span>)]
+    [<span class="h">InlineData</span>(<span class="n">99</span>,  <span class="n">99</span>)]        <span class="c">// juste sous la 1re borne</span>
+    [<span class="h">InlineData</span>(<span class="n">100</span>, <span class="n">95</span>)]        <span class="c">// exactement sur la borne</span>
+    [<span class="h">InlineData</span>(<span class="n">499</span>, <span class="n">474.05</span>)]
+    [<span class="h">InlineData</span>(<span class="n">500</span>, <span class="n">450</span>)]       <span class="c">// exactement sur la 2e borne</span>
+    [<span class="h">InlineData</span>(<span class="n">1000</span>, <span class="n">900</span>)]
+    <span class="k">public void</span> Appliquer_SelonLePalier_RetourneLeMontantRemise(<span class="k">decimal</span> entree, <span class="k">decimal</span> attendu)
+        =&gt; <span class="h">Assert</span>.Equal(attendu, <span class="h">Remise</span>.Appliquer(entree));
+
+    [<span class="h">Fact</span>]
+    <span class="k">public void</span> Appliquer_MontantNegatif_Leve()
+        =&gt; <span class="h">Assert</span>.Throws&lt;<span class="h">ArgumentOutOfRangeException</span>&gt;(() =&gt; <span class="h">Remise</span>.Appliquer(<span class="n">-1</span>m));
+}</code></pre>
+        <p>Les bornes sont l'essentiel. Un bug de type <code>&lt;=</code> au lieu de <code>&lt;</code>
+        passe inaperçu si tu ne testes que 50 et 300. Teste toujours <em>la valeur limite et sa
+        voisine</em>.</p>
+        <p>Note que <code>decimal</code> permet <code>Assert.Equal</code> exact ; avec des
+        <code>double</code> il faudrait une tolérance.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Isoler avec une doublure</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Un <code>ServiceInscription</code> vérifie que l'email n'existe pas déjà (via
+      <code>IDepotUtilisateur</code>), enregistre l'utilisateur, puis envoie un email de bienvenue.
+      Écris deux tests : le cas nominal, et le cas où l'email existe déjà (aucun enregistrement, aucun
+      email envoyé, exception métier).</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">ServiceInscription</span>(<span class="h">IDepotUtilisateur</span> depot, <span class="h">IEnvoyeurEmail</span> email)
+{
+    <span class="k">public async</span> <span class="h">Task</span>&lt;<span class="h">Utilisateur</span>&gt; InscrireAsync(<span class="k">string</span> mail, <span class="h">CancellationToken</span> ct)
+    {
+        <span class="k">if</span> (<span class="k">await</span> depot.ExisteAsync(mail, ct))
+            <span class="k">throw new</span> <span class="h">EmailDejaUtiliseException</span>(mail);
+
+        <span class="k">var</span> u = <span class="k">new</span> <span class="h">Utilisateur</span>(mail);
+        <span class="k">await</span> depot.AjouterAsync(u, ct);
+        <span class="k">await</span> email.EnvoyerAsync(mail, <span class="o">"Bienvenue"</span>, ct);
+        <span class="k">return</span> u;
+    }
+}</code></pre>
+        <pre><code><span class="k">public class</span> <span class="h">ServiceInscriptionTests</span>
+{
+    <span class="k">private readonly</span> <span class="h">IDepotUtilisateur</span> _depot = <span class="h">Substitute</span>.For&lt;<span class="h">IDepotUtilisateur</span>&gt;();
+    <span class="k">private readonly</span> <span class="h">IEnvoyeurEmail</span> _email = <span class="h">Substitute</span>.For&lt;<span class="h">IEnvoyeurEmail</span>&gt;();
+
+    <span class="k">private</span> <span class="h">ServiceInscription</span> Creer() =&gt; <span class="k">new</span>(_depot, _email);
+
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> Inscrire_EmailLibre_EnregistreEtEnvoieBienvenue()
+    {
+        _depot.ExisteAsync(<span class="o">"a@b.c"</span>, <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;()).Returns(<span class="k">false</span>);
+
+        <span class="k">var</span> u = <span class="k">await</span> Creer().InscrireAsync(<span class="o">"a@b.c"</span>, default);
+
+        u.Email.Should().Be(<span class="o">"a@b.c"</span>);
+        <span class="k">await</span> _depot.Received(<span class="n">1</span>).AjouterAsync(<span class="h">Arg</span>.Any&lt;<span class="h">Utilisateur</span>&gt;(), <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;());
+        <span class="k">await</span> _email.Received(<span class="n">1</span>).EnvoyerAsync(<span class="o">"a@b.c"</span>, <span class="o">"Bienvenue"</span>, <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;());
+    }
+
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> Inscrire_EmailExistant_LeveEtNeFaitRien()
+    {
+        _depot.ExisteAsync(<span class="o">"a@b.c"</span>, <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;()).Returns(<span class="k">true</span>);
+
+        <span class="k">await</span> <span class="h">Assert</span>.ThrowsAsync&lt;<span class="h">EmailDejaUtiliseException</span>&gt;(
+            () =&gt; Creer().InscrireAsync(<span class="o">"a@b.c"</span>, default));
+
+        <span class="k">await</span> _depot.DidNotReceive().AjouterAsync(<span class="h">Arg</span>.Any&lt;<span class="h">Utilisateur</span>&gt;(), <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;());
+        <span class="k">await</span> _email.DidNotReceive().EnvoyerAsync(<span class="h">Arg</span>.Any&lt;<span class="k">string</span>&gt;(), <span class="h">Arg</span>.Any&lt;<span class="k">string</span>&gt;(), <span class="h">Arg</span>.Any&lt;<span class="h">CancellationToken</span>&gt;());
+    }
+}</code></pre>
+        <p>Le second test est le plus précieux : il vérifie qu'<strong>aucun effet de bord ne se
+        produit</strong> sur le chemin d'erreur. Un bug classique serait d'envoyer l'email avant la
+        vérification, ou de laisser un utilisateur à moitié créé. <code>DidNotReceive()</code> l'attrape.</p>
+        <p>Les champs de doublure sont initialisés à la déclaration : xUnit recrée la classe pour chaque
+        test, donc chaque test part de mocks vierges. Aucun risque de fuite d'état entre les deux.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Tester l'API de bout en bout</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Reprends l'API de tâches du thème 06. Écris des tests d'intégration qui vérifient :
+      <code>POST /taches</code> retourne 201 avec un en-tête <code>Location</code> valide ; suivre ce
+      Location retourne 200 avec la tâche ; <code>POST</code> avec un titre trop court retourne 400 et
+      un ProblemDetails contenant le champ fautif.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">TachesApiTests</span>(<span class="h">WebApplicationFactory</span>&lt;<span class="h">Program</span>&gt; usine)
+    : <span class="h">IClassFixture</span>&lt;<span class="h">WebApplicationFactory</span>&lt;<span class="h">Program</span>&gt;&gt;
+{
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> POST_puis_GET_sur_Location_retrouve_la_tache()
+    {
+        <span class="k">var</span> client = usine.CreateClient();
+
+        <span class="k">var</span> creation = <span class="k">await</span> client.PostAsJsonAsync(<span class="o">"/taches"</span>, <span class="k">new</span> { titre = <span class="o">"Acheter du pain"</span> });
+
+        creation.StatusCode.Should().Be(<span class="h">HttpStatusCode</span>.Created);
+        creation.Headers.Location.Should().NotBeNull();
+
+        <span class="c">// On suit l'en-tête Location : c'est le contrat REST</span>
+        <span class="k">var</span> lecture = <span class="k">await</span> client.GetAsync(creation.Headers.Location);
+
+        lecture.StatusCode.Should().Be(<span class="h">HttpStatusCode</span>.OK);
+        <span class="k">var</span> tache = <span class="k">await</span> lecture.Content.ReadFromJsonAsync&lt;<span class="h">Tache</span>&gt;();
+        tache!.Titre.Should().Be(<span class="o">"Acheter du pain"</span>);
+        tache.Terminee.Should().BeFalse();
+    }
+
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> POST_titre_trop_court_retourne_400_avec_le_champ_fautif()
+    {
+        <span class="k">var</span> client = usine.CreateClient();
+
+        <span class="k">var</span> reponse = <span class="k">await</span> client.PostAsJsonAsync(<span class="o">"/taches"</span>, <span class="k">new</span> { titre = <span class="o">"ab"</span> });
+
+        reponse.StatusCode.Should().Be(<span class="h">HttpStatusCode</span>.BadRequest);
+
+        <span class="k">var</span> pb = <span class="k">await</span> reponse.Content.ReadFromJsonAsync&lt;<span class="h">ValidationProblemDetails</span>&gt;();
+        pb!.Errors.Should().ContainKey(<span class="o">"Titre"</span>);
+    }
+}</code></pre>
+        <p>Le premier test ne connaît <em>aucun</em> détail interne : ni l'id généré, ni le format de
+        l'URL. Il suit le <code>Location</code>, comme le ferait un vrai client REST. Tu peux changer le
+        schéma d'URL, passer d'un int à un GUID, remplacer la liste en mémoire par PostgreSQL — le test
+        continue de passer, parce qu'il teste le <strong>contrat</strong>.</p>
+        <p>C'est le rapport qualité-prix imbattable de <code>WebApplicationFactory</code> : tu traverses
+        la sérialisation JSON, le routage, le pipeline de middlewares, la validation, la DI. Un bug de
+        casse dans les noms de propriétés JSON, un middleware mal ordonné, un DTO mal lié — tout est
+        attrapé. Et ça tourne en quelques millisecondes, sans port TCP ni processus séparé.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Neutraliser le temps</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Ce test échoue une fois par an, le 31 décembre. Trouve pourquoi et rends-le déterministe.</p>
+      <pre><code><span class="k">public class</span> <span class="h">Abonnement</span>
+{
+    <span class="k">public</span> <span class="h">DateTime</span> DebutLe { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public bool</span> EstActif =&gt; <span class="h">DateTime</span>.Now &lt; DebutLe.AddYears(<span class="n">1</span>);
+}
+
+[<span class="h">Fact</span>]
+<span class="k">public void</span> Abonnement_recent_est_actif()
+{
+    <span class="k">var</span> a = <span class="k">new</span> <span class="h">Abonnement</span> { DebutLe = <span class="h">DateTime</span>.Now.AddMonths(<span class="n">-11</span>) };
+    <span class="h">Assert</span>.True(a.EstActif);
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Le test dépend de l'horloge système : il n'est pas reproductible, ne peut pas tester une date
+        précise, et échoue selon le fuseau horaire de la machine de CI. <code>DateTime.Now</code> (heure
+        locale) est doublement piégeux : il change avec le passage à l'heure d'été.</p>
+        <pre><code><span class="k">public class</span> <span class="h">Abonnement</span>(<span class="h">TimeProvider</span> temps)
+{
+    <span class="k">public</span> <span class="h">DateTimeOffset</span> DebutLe { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public bool</span> EstActif =&gt; temps.GetUtcNow() &lt; DebutLe.AddYears(<span class="n">1</span>);
+}</code></pre>
+        <pre><code><span class="c">// dotnet add package Microsoft.Extensions.TimeProvider.Testing</span>
+
+[<span class="h">Fact</span>]
+<span class="k">public void</span> Abonnement_de_onze_mois_est_actif()
+{
+    <span class="k">var</span> temps = <span class="k">new</span> <span class="h">FakeTimeProvider</span>(<span class="k">new</span> <span class="h">DateTimeOffset</span>(<span class="n">2026</span>, <span class="n">1</span>, <span class="n">1</span>, <span class="n">0</span>, <span class="n">0</span>, <span class="n">0</span>, <span class="h">TimeSpan</span>.Zero));
+    <span class="k">var</span> a = <span class="k">new</span> <span class="h">Abonnement</span>(temps) { DebutLe = <span class="k">new</span>(<span class="n">2025</span>, <span class="n">2</span>, <span class="n">1</span>, <span class="n">0</span>, <span class="n">0</span>, <span class="n">0</span>, <span class="h">TimeSpan</span>.Zero) };
+
+    <span class="h">Assert</span>.True(a.EstActif);
+
+    temps.Advance(<span class="h">TimeSpan</span>.FromDays(<span class="n">40</span>));    <span class="c">// on saute au-delà de l'anniversaire</span>
+    <span class="h">Assert</span>.False(a.EstActif);
+}</code></pre>
+        <p>Le test vérifie maintenant les <em>deux</em> côtés de la frontière, en une seule exécution
+        instantanée. Aucune attente réelle, aucune dépendance à la date du jour.</p>
+        <p>La règle générale : tout ce qui est non déterministe doit entrer par le constructeur.
+        L'horloge (<code>TimeProvider</code>), le hasard (<code>Random</code>), les identifiants
+        (<code>Guid.NewGuid</code>), le système de fichiers, le réseau. Une classe qui ne fait que du
+        calcul sur ses entrées est triviale à tester ; c'est vers ça qu'il faut pousser la logique
+        métier.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Test d'intégration avec base réelle</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris un test qui vérifie qu'un index unique sur <code>Produit.Sku</code> empêche bien les
+      doublons. Fais-le d'abord avec le fournisseur EF InMemory : que constates-tu ? Refais-le avec
+      SQLite en mémoire.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p><strong>Avec InMemory — le test passe alors qu'il ne devrait pas :</strong></p>
+        <pre><code><span class="k">var</span> options = <span class="k">new</span> <span class="h">DbContextOptionsBuilder</span>&lt;<span class="h">BoutiqueContext</span>&gt;()
+    .UseInMemoryDatabase(<span class="h">Guid</span>.NewGuid().ToString())
+    .Options;
+
+<span class="k">using var</span> db = <span class="k">new</span> <span class="h">BoutiqueContext</span>(options);
+db.Produits.Add(<span class="k">new</span> <span class="h">Produit</span> { Sku = <span class="o">"ABC"</span>, Nom = <span class="o">"X"</span> });
+db.Produits.Add(<span class="k">new</span> <span class="h">Produit</span> { Sku = <span class="o">"ABC"</span>, Nom = <span class="o">"Y"</span> });
+
+<span class="k">await</span> db.SaveChangesAsync();   <span class="c">// ✅ AUCUNE erreur. Deux SKU identiques insérés.</span></code></pre>
+        <p>InMemory n'est pas une base de données : c'est un dictionnaire. Pas d'index unique, pas de clé
+        étrangère, pas de contrainte de longueur, pas de transaction, pas de SQL. Un test qui valide une
+        contrainte d'intégrité avec InMemory ne valide <strong>rien du tout</strong>.</p>
+        <p><strong>Avec SQLite en mémoire :</strong></p>
+        <pre><code><span class="k">public class</span> <span class="h">ProduitDepotTests</span> : <span class="h">IDisposable</span>
+{
+    <span class="k">private readonly</span> <span class="h">SqliteConnection</span> _cnx;
+    <span class="k">private readonly</span> <span class="h">BoutiqueContext</span> _db;
+
+    <span class="k">public</span> <span class="h">ProduitDepotTests</span>()
+    {
+        <span class="c">// ":memory:" meurt à la fermeture de la connexion → on la garde ouverte</span>
+        _cnx = <span class="k">new</span> <span class="h">SqliteConnection</span>(<span class="o">"DataSource=:memory:"</span>);
+        _cnx.Open();
+
+        _db = <span class="k">new</span> <span class="h">BoutiqueContext</span>(<span class="k">new</span> <span class="h">DbContextOptionsBuilder</span>&lt;<span class="h">BoutiqueContext</span>&gt;()
+            .UseSqlite(_cnx).Options);
+
+        _db.Database.EnsureCreated();   <span class="c">// crée le schéma AVEC les index</span>
+    }
+
+    [<span class="h">Fact</span>]
+    <span class="k">public async</span> <span class="h">Task</span> Sku_duplique_est_rejete_par_la_base()
+    {
+        _db.Produits.Add(<span class="k">new</span> <span class="h">Produit</span> { Sku = <span class="o">"ABC"</span>, Nom = <span class="o">"X"</span> });
+        <span class="k">await</span> _db.SaveChangesAsync();
+
+        _db.Produits.Add(<span class="k">new</span> <span class="h">Produit</span> { Sku = <span class="o">"ABC"</span>, Nom = <span class="o">"Y"</span> });
+
+        <span class="k">var</span> ex = <span class="k">await</span> <span class="h">Assert</span>.ThrowsAsync&lt;<span class="h">DbUpdateException</span>&gt;(() =&gt; _db.SaveChangesAsync());
+        ex.InnerException!.Message.Should().Contain(<span class="o">"UNIQUE"</span>);
+    }
+
+    <span class="k">public void</span> Dispose() { _db.Dispose(); _cnx.Dispose(); }
+}</code></pre>
+        <p>Chaque test obtient une base neuve (nouvelle instance de la classe → nouvelle connexion →
+        nouvelle base), et le schéma est généré à partir de ton vrai <code>OnModelCreating</code>. Les
+        contraintes sont réelles.</p>
+        <p>Deux limites subsistent, à connaître. SQLite n'est pas ton moteur de production : il ne
+        supporte pas certains types (<code>jsonb</code> de PostgreSQL), certaines opérations de migration
+        (<code>ALTER COLUMN</code>), et sa sémantique de types est laxiste. Et
+        <code>EnsureCreated()</code> court-circuite les migrations : il ne teste pas qu'elles
+        s'appliquent correctement.</p>
+        <p>Pour ces deux cas — et pour tout test qui touche au SQL spécifique au moteur — Testcontainers
+        lance un vrai PostgreSQL en Docker, applique les vraies migrations, et te donne une confiance
+        totale. C'est plus lent (quelques secondes de démarrage, mutualisées sur toute la classe de
+        tests), et ça vaut largement le coût sur la couche d'accès aux données.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="08-ef-core.html"><span class="dir">← Thème précédent</span><span class="lbl">08 · Entity Framework Core</span></a>
+    <a class="next" href="10-production.html"><span class="dir">Thème suivant →</span><span class="lbl">10 · Mise en production</span></a>
+  </div>
+
+</div>
+</body>
+</html>

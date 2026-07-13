@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.NET Pro — Tutoriel complet pour développeurs PHP / JavaScript</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Tutoriel · Débutant .NET → niveau professionnel</span>
+    <h1>Apprendre .NET quand on vient de PHP et JavaScript</h1>
+    <p class="lead">Dix thèmes progressifs, du SDK et de la ligne de commande jusqu'à une API web
+    testée et déployée. Chaque notion est mise en regard de son équivalent PHP ou JavaScript, pour
+    t'appuyer sur ce que tu sais déjà plutôt que de repartir de zéro.</p>
+  </header>
+
+  <div class="note">
+    <strong>Comment utiliser ce tutoriel.</strong> Suis les thèmes dans l'ordre : chacun s'appuie sur le
+    précédent. Fais les exercices <em>avant</em> d'ouvrir les solutions — c'est là que l'apprentissage se
+    joue. Garde un projet jetable sous la main : <code>dotnet new console -o bac-a-sable</code>.
+  </div>
+
+  <div class="php">
+    <strong>Les encadrés violets</strong> comme celui-ci comparent systématiquement .NET à PHP ou
+    JavaScript. Ils signalent aussi bien les ressemblances trompeuses que les vraies différences de
+    modèle — c'est souvent là que les développeurs venus du web se cassent les dents.
+  </div>
+
+  <div class="card-grid">
+
+    <a class="theme-card" href="01-ecosysteme.html">
+      <span class="num">Thème 01</span>
+      <h3>L'écosystème .NET &amp; la CLI</h3>
+      <p>Runtime, SDK, CLR, assemblies, NuGet, projets et solutions. Créer, construire et lancer un projet en ligne de commande.</p>
+      <div class="tags"><span class="tag">dotnet CLI</span><span class="tag">SDK</span><span class="tag">NuGet</span><span class="tag">.csproj</span></div>
+    </a>
+
+    <a class="theme-card" href="02-csharp-bases.html">
+      <span class="num">Thème 02</span>
+      <h3>C# : syntaxe, types &amp; compilation</h3>
+      <p>Typage statique, valeur vs référence, nullabilité, chaînes, structures de contrôle, records.</p>
+      <div class="tags"><span class="tag">types</span><span class="tag">nullable</span><span class="tag">record</span><span class="tag">struct</span></div>
+    </a>
+
+    <a class="theme-card" href="03-poo.html">
+      <span class="num">Thème 03</span>
+      <h3>POO &amp; typage avancé</h3>
+      <p>Classes, interfaces, héritage, polymorphisme, génériques, méthodes d'extension, exceptions.</p>
+      <div class="tags"><span class="tag">interface</span><span class="tag">generics</span><span class="tag">IDisposable</span></div>
+    </a>
+
+    <a class="theme-card" href="04-collections-linq.html">
+      <span class="num">Thème 04</span>
+      <h3>Collections &amp; LINQ</h3>
+      <p>List, Dictionary, HashSet, et LINQ — l'équivalent surpuissant de <code>array_map</code> et des méthodes de tableau JS.</p>
+      <div class="tags"><span class="tag">LINQ</span><span class="tag">IEnumerable</span><span class="tag">lazy</span></div>
+    </a>
+
+    <a class="theme-card" href="05-async.html">
+      <span class="num">Thème 05</span>
+      <h3>Programmation asynchrone</h3>
+      <p>Task, async/await, annulation, parallélisme. Ce qui ressemble aux Promises JS… et ce qui n'y ressemble pas du tout.</p>
+      <div class="tags"><span class="tag">async/await</span><span class="tag">Task</span><span class="tag">CancellationToken</span></div>
+    </a>
+
+    <a class="theme-card" href="06-aspnet-core.html">
+      <span class="num">Thème 06</span>
+      <h3>ASP.NET Core : API web</h3>
+      <p>Pipeline de middlewares, Minimal API, contrôleurs, routage, validation, codes de statut, OpenAPI.</p>
+      <div class="tags"><span class="tag">Minimal API</span><span class="tag">middleware</span><span class="tag">REST</span></div>
+    </a>
+
+    <a class="theme-card" href="07-di-config-logging.html">
+      <span class="num">Thème 07</span>
+      <h3>Injection de dépendances, config &amp; logs</h3>
+      <p>Le conteneur DI intégré, les durées de vie, la configuration en couches, les secrets, le logging structuré.</p>
+      <div class="tags"><span class="tag">DI</span><span class="tag">Scoped</span><span class="tag">IOptions</span><span class="tag">ILogger</span></div>
+    </a>
+
+    <a class="theme-card" href="08-ef-core.html">
+      <span class="num">Thème 08</span>
+      <h3>Entity Framework Core</h3>
+      <p>DbContext, entités, migrations, requêtes, chargement des relations, transactions. L'ORM officiel de .NET.</p>
+      <div class="tags"><span class="tag">DbContext</span><span class="tag">migrations</span><span class="tag">tracking</span></div>
+    </a>
+
+    <a class="theme-card" href="09-tests.html">
+      <span class="num">Thème 09</span>
+      <h3>Tests automatisés</h3>
+      <p>xUnit, assertions, tests paramétrés, doublures avec NSubstitute, tests d'intégration d'une API entière.</p>
+      <div class="tags"><span class="tag">xUnit</span><span class="tag">mocks</span><span class="tag">WebApplicationFactory</span></div>
+    </a>
+
+    <a class="theme-card" href="10-production.html">
+      <span class="num">Thème 10</span>
+      <h3>Mise en production</h3>
+      <p>Publication, Docker, environnements, health checks, gestion des erreurs, performance et sécurité.</p>
+      <div class="tags"><span class="tag">publish</span><span class="tag">Docker</span><span class="tag">healthz</span></div>
+    </a>
+
+  </div>
+
+  <h2>Pré-requis</h2>
+  <p>Ce tutoriel suppose que tu sais programmer : variables, fonctions, boucles, objets, appels HTTP,
+  et que tu as déjà construit quelque chose en PHP ou en JavaScript. Il ne suppose <strong>aucune</strong>
+  connaissance de C#, de .NET ou de l'écosystème Microsoft.</p>
+
+  <p>Côté outillage, il te faut le <strong>SDK .NET 8 ou plus récent</strong> (les LTS sont les versions
+  paires : 8, 10…). Vérifie ton installation :</p>
+
+  <div class="tip">
+    <strong>Vérifier que tout est en place.</strong>
+    <pre><code><span class="p">$</span> <span class="k">dotnet</span> --version
+<span class="o">9.0.100</span>
+
+<span class="p">$</span> <span class="k">dotnet</span> --list-sdks              <span class="c"># tous les SDK installés</span>
+<span class="p">$</span> <span class="k">dotnet</span> --list-runtimes          <span class="c"># tous les runtimes installés</span>
+<span class="p">$</span> <span class="k">dotnet</span> new list                 <span class="c"># les modèles de projet disponibles</span></code></pre>
+    <p style="margin-bottom:0">Si <code>dotnet</code> n'est pas reconnu : installe le SDK depuis
+    <a href="https://dotnet.microsoft.com/download">dotnet.microsoft.com/download</a> (ou
+    <code>winget install Microsoft.DotNet.SDK.9</code> sous Windows).</p>
+  </div>
+
+  <h2>Un éditeur suffit</h2>
+  <p>Visual Studio n'est pas obligatoire. <strong>VS Code + l'extension C# Dev Kit</strong> convient
+  parfaitement et te gardera dans un environnement familier si tu viens du web. Tout ce tutoriel se fait
+  en ligne de commande avec <code>dotnet</code>, exactement comme tu utiliserais <code>composer</code>
+  ou <code>npm</code>.</p>
+
+  <h2>La carte de correspondance</h2>
+  <p>Garde ce tableau en tête : il traduit les concepts que tu connais déjà.</p>
+
+  <div class="table-scroll">
+  <table class="rosetta">
+    <thead><tr><th>PHP / JavaScript</th><th>.NET</th><th>Remarque</th></tr></thead>
+    <tbody>
+      <tr><td><code>composer</code> / <code>npm</code></td><td><code>dotnet add package</code> (NuGet)</td><td>Un seul outil pour tout</td></tr>
+      <tr><td><code>composer.json</code> / <code>package.json</code></td><td><code>MonProjet.csproj</code></td><td>XML, mais très court</td></tr>
+      <tr><td><code>vendor/</code> · <code>node_modules/</code></td><td>cache global <code>~/.nuget</code></td><td>Pas de copie par projet</td></tr>
+      <tr><td>Interprété à chaque requête</td><td>Compilé, processus long-vivant</td><td>Différence de modèle majeure</td></tr>
+      <tr><td><code>array_map</code> · <code>.map()</code></td><td>LINQ <code>.Select()</code></td><td>Évaluation paresseuse</td></tr>
+      <tr><td><code>Promise</code></td><td><code>Task</code></td><td>Similaire, mais froid vs chaud</td></tr>
+      <tr><td>Laravel / Symfony / Express</td><td>ASP.NET Core</td><td>Framework web officiel</td></tr>
+      <tr><td>Eloquent / Doctrine / Prisma</td><td>Entity Framework Core</td><td>ORM officiel</td></tr>
+      <tr><td>PHPUnit / Jest</td><td>xUnit</td><td>Intégré à <code>dotnet test</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="pager">
+    <a class="disabled"></a>
+    <a class="next" href="01-ecosysteme.html">
+      <span class="dir">Commencer par</span>
+      <span class="lbl">Thème 01 · L'écosystème .NET &amp; la CLI →</span>
+    </a>
+  </div>
+
+</div>
+</body>
+</html>

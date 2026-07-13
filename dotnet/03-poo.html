@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · POO &amp; typage avancé — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 03 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 03</span>
+    <h1>POO &amp; typage avancé</h1>
+    <p class="lead">Si tu as fait du PHP objet, tu es presque chez toi : classes, interfaces, héritage.
+    Ce qui change, c'est la rigueur du compilateur et deux outils que PHP n'a pas vraiment : les
+    génériques et les délégués.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#classes">Classes, champs, propriétés</a></li>
+      <li><a href="#constructeurs">Constructeurs</a></li>
+      <li><a href="#interfaces">Interfaces</a></li>
+      <li><a href="#heritage">Héritage &amp; polymorphisme</a></li>
+      <li><a href="#generiques">Génériques</a></li>
+      <li><a href="#delegues">Délégués &amp; lambdas</a></li>
+      <li><a href="#extensions">Méthodes d'extension</a></li>
+      <li><a href="#exceptions">Exceptions</a></li>
+      <li><a href="#idisposable">IDisposable &amp; using</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="classes">Classes, champs et propriétés</h2>
+  <p>La différence la plus visible avec PHP : C# a des <strong>propriétés</strong>, un concept qui
+  n'existe pas comme tel ailleurs. Ce sont des méthodes qui <em>ressemblent</em> à des champs.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">CompteBancaire</span>
+{
+    <span class="c">// Champ privé : le stockage réel. Convention : _camelCase</span>
+    <span class="k">private decimal</span> _solde;
+
+    <span class="c">// Propriété auto-implémentée : le compilateur génère le champ caché</span>
+    <span class="k">public string</span> Titulaire { <span class="k">get</span>; <span class="k">set</span>; } = <span class="o">""</span>;
+
+    <span class="c">// Propriété en lecture seule depuis l'extérieur</span>
+    <span class="k">public string</span> Iban { <span class="k">get</span>; <span class="k">private set</span>; } = <span class="o">""</span>;
+
+    <span class="c">// Propriété init-only : assignable seulement à la construction</span>
+    <span class="k">public</span> <span class="h">DateTime</span> CreeLe { <span class="k">get</span>; <span class="k">init</span>; }
+
+    <span class="c">// Propriété calculée : pas de stockage, juste un getter</span>
+    <span class="k">public bool</span> EstADecouvert =&gt; _solde &lt; <span class="n">0</span>;
+
+    <span class="c">// Propriété avec logique de validation</span>
+    <span class="k">public decimal</span> Solde
+    {
+        <span class="k">get</span> =&gt; _solde;
+        <span class="k">private set</span>
+        {
+            <span class="k">if</span> (value &lt; <span class="n">-1000</span>m) <span class="k">throw new</span> <span class="h">InvalidOperationException</span>(<span class="o">"Découvert max dépassé"</span>);
+            _solde = value;
+        }
+    }
+
+    <span class="k">public void</span> Deposer(<span class="k">decimal</span> montant)
+    {
+        <span class="k">if</span> (montant &lt;= <span class="n">0</span>) <span class="k">throw new</span> <span class="h">ArgumentOutOfRangeException</span>(nameof(montant));
+        Solde += montant;
+    }
+}</code></pre>
+
+  <p>Dans un setter, <code>value</code> est le mot-clé implicite désignant la valeur affectée.
+  <code>nameof(montant)</code> produit la chaîne <code>"montant"</code> à la compilation — refactorer le
+  paramètre met le message à jour tout seul.</p>
+
+  <div class="php">
+    <strong>Face à PHP.</strong> Là où tu écrirais <code>private $solde</code> plus
+    <code>getSolde()</code> et <code>setSolde()</code>, C# offre une syntaxe unifiée. L'appelant écrit
+    <code>compte.Solde</code> qu'il s'agisse d'un champ ou d'un calcul complexe. Conséquence : tu peux
+    transformer une propriété auto en propriété calculée sans casser une seule ligne de code appelant.
+    <strong>Ne jamais exposer un champ public</strong> — toujours une propriété.
+  </div>
+
+  <h3>Modificateurs d'accès</h3>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Modificateur</th><th>Visible depuis</th></tr></thead>
+    <tbody>
+      <tr><td><code>public</code></td><td>partout</td></tr>
+      <tr><td><code>private</code></td><td>la classe elle-même (défaut pour les membres)</td></tr>
+      <tr><td><code>protected</code></td><td>la classe et ses dérivées</td></tr>
+      <tr><td><code>internal</code></td><td>l'assembly courante (défaut pour les types)</td></tr>
+      <tr><td><code>protected internal</code></td><td>l'assembly, ou les dérivées d'ailleurs</td></tr>
+      <tr><td><code>private protected</code></td><td>les dérivées de la même assembly</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p><code>internal</code> n'a pas d'équivalent PHP/JS : c'est « public au sein de ma bibliothèque,
+  invisible pour ceux qui l'installent ». Très utile pour garder une API publique étroite.</p>
+
+  <h2 id="constructeurs">Constructeurs</h2>
+  <pre><code><span class="k">public class</span> <span class="h">Produit</span>
+{
+    <span class="k">public string</span> Nom { <span class="k">get</span>; }
+    <span class="k">public decimal</span> Prix { <span class="k">get</span>; }
+
+    <span class="k">public</span> <span class="h">Produit</span>(<span class="k">string</span> nom, <span class="k">decimal</span> prix)
+    {
+        Nom = nom ?? <span class="k">throw new</span> <span class="h">ArgumentNullException</span>(nameof(nom));
+        Prix = prix;
+    }
+
+    <span class="c">// Surcharge : même nom, signature différente. this(...) chaîne vers l'autre.</span>
+    <span class="k">public</span> <span class="h">Produit</span>(<span class="k">string</span> nom) : <span class="k">this</span>(nom, <span class="n">0</span>m) { }
+}</code></pre>
+
+  <p>C# 12 introduit les <strong>constructeurs primaires</strong>, qui condensent le cas courant :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">ServiceProduit</span>(<span class="h">IDepotProduit</span> depot, <span class="h">ILogger</span>&lt;<span class="h">ServiceProduit</span>&gt; logger)
+{
+    <span class="c">// depot et logger sont utilisables partout dans la classe</span>
+    <span class="k">public</span> <span class="h">Produit</span>? Trouver(<span class="k">int</span> id)
+    {
+        logger.LogInformation(<span class="o">"Recherche du produit {Id}"</span>, id);
+        <span class="k">return</span> depot.ParId(id);
+    }
+}</code></pre>
+
+  <p>C'est la forme que tu verras partout dans le code ASP.NET moderne, pour l'injection de dépendances
+  (thème 07).</p>
+
+  <p>L'<strong>initialiseur d'objet</strong> permet d'assigner les propriétés à la construction :</p>
+
+  <pre><code><span class="k">var</span> p = <span class="k">new</span> <span class="h">Client</span>
+{
+    Nom = <span class="o">"Alice"</span>,
+    Email = <span class="o">"p@ex.com"</span>,
+    Adresse = <span class="k">new</span>() { Ville = <span class="o">"Paris"</span> }   <span class="c">// new() : type déduit du contexte</span>
+};</code></pre>
+
+  <h2 id="interfaces">Interfaces</h2>
+  <p>Un contrat : une liste de membres qu'un type s'engage à fournir. C'est l'outil central de la
+  conception .NET, indispensable pour les tests et l'injection de dépendances.</p>
+
+  <pre><code><span class="k">public interface</span> <span class="h">INotificateur</span>
+{
+    <span class="k">void</span> Envoyer(<span class="k">string</span> destinataire, <span class="k">string</span> message);
+
+    <span class="c">// Implémentation par défaut (C# 8+) : optionnelle à surcharger</span>
+    <span class="k">void</span> EnvoyerUrgent(<span class="k">string</span> destinataire, <span class="k">string</span> message)
+        =&gt; Envoyer(destinataire, <span class="o">$"[URGENT] {message}"</span>);
+}
+
+<span class="k">public class</span> <span class="h">NotificateurEmail</span> : <span class="h">INotificateur</span>
+{
+    <span class="k">public void</span> Envoyer(<span class="k">string</span> destinataire, <span class="k">string</span> message)
+        =&gt; <span class="h">Console</span>.WriteLine(<span class="o">$"Email à {destinataire} : {message}"</span>);
+}
+
+<span class="k">public class</span> <span class="h">NotificateurSms</span> : <span class="h">INotificateur</span> { <span class="c">/* ... */</span> }</code></pre>
+
+  <p>Une classe implémente autant d'interfaces qu'elle veut, mais n'hérite que d'une seule classe. Par
+  convention, les interfaces commencent par <code>I</code>.</p>
+
+  <pre><code><span class="c">// Le code dépend du contrat, pas de l'implémentation</span>
+<span class="k">void</span> AlerterClient(<span class="h">INotificateur</span> notif, <span class="k">string</span> client)
+{
+    notif.EnvoyerUrgent(client, <span class="o">"Votre commande est prête"</span>);
+}
+
+AlerterClient(<span class="k">new</span> <span class="h">NotificateurEmail</span>(), <span class="o">"p@ex.com"</span>);
+AlerterClient(<span class="k">new</span> <span class="h">NotificateurSms</span>(), <span class="o">"0612345678"</span>);</code></pre>
+
+  <div class="tip">
+    <strong>Le réflexe professionnel.</strong> Dépends d'interfaces, pas de classes concrètes. C'est ce
+    qui te permettra de tester <code>AlerterClient</code> sans envoyer un vrai email, et de changer
+    d'implémentation sans toucher au code appelant. Tout ASP.NET Core est construit là-dessus.
+  </div>
+
+  <h2 id="heritage">Héritage &amp; polymorphisme</h2>
+  <p>Une différence importante avec PHP et Java : en C#, une méthode <strong>n'est pas surchargeable par
+  défaut</strong>. Il faut la déclarer <code>virtual</code> explicitement.</p>
+
+  <pre><code><span class="k">public abstract class</span> <span class="h">Forme</span>
+{
+    <span class="k">public abstract double</span> Aire();          <span class="c">// pas de corps : à implémenter</span>
+
+    <span class="k">public virtual string</span> Decrire()          <span class="c">// corps fourni, surchargeable</span>
+        =&gt; <span class="o">$"{GetType().Name} d'aire {Aire():0.00}"</span>;
+
+    <span class="k">public void</span> Afficher()                    <span class="c">// NON virtuelle : figée</span>
+        =&gt; <span class="h">Console</span>.WriteLine(Decrire());
+}
+
+<span class="k">public class</span> <span class="h">Cercle</span>(<span class="k">double</span> rayon) : <span class="h">Forme</span>
+{
+    <span class="k">public override double</span> Aire() =&gt; <span class="h">Math</span>.PI * rayon * rayon;
+}
+
+<span class="k">public class</span> <span class="h">Carre</span>(<span class="k">double</span> cote) : <span class="h">Forme</span>
+{
+    <span class="k">public override double</span> Aire() =&gt; cote * cote;
+
+    <span class="k">public override string</span> Decrire() =&gt; <span class="o">$"Carré de côté {cote}"</span>;
+}</code></pre>
+
+  <p>Le polymorphisme fonctionne comme attendu : le type <em>réel</em> décide de la méthode exécutée.</p>
+
+  <pre><code><span class="h">List</span>&lt;<span class="h">Forme</span>&gt; formes = [<span class="k">new</span> <span class="h">Cercle</span>(<span class="n">2</span>), <span class="k">new</span> <span class="h">Carre</span>(<span class="n">3</span>)];  <span class="c">// syntaxe de collection C# 12</span>
+<span class="k">foreach</span> (<span class="k">var</span> f <span class="k">in</span> formes) f.Afficher();
+<span class="c">// Cercle d'aire 12,57</span>
+<span class="c">// Carré de côté 3</span></code></pre>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Mot-clé</th><th>Sens</th></tr></thead>
+    <tbody>
+      <tr><td><code>abstract</code></td><td>Sur une classe : non instanciable. Sur un membre : sans corps, à implémenter.</td></tr>
+      <tr><td><code>virtual</code></td><td>Fournit un corps, autorise la surcharge.</td></tr>
+      <tr><td><code>override</code></td><td>Redéfinit un membre <code>virtual</code> ou <code>abstract</code>. Obligatoire.</td></tr>
+      <tr><td><code>sealed</code></td><td>Interdit l'héritage (classe) ou toute surcharge ultérieure (membre).</td></tr>
+      <tr><td><code>new</code> (modificateur)</td><td>Masque un membre parent. <strong>Presque toujours un bug.</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="warn">
+    <strong>Préfère la composition à l'héritage.</strong> L'héritage crée le couplage le plus fort qui
+    soit. En pratique professionnelle, on hérite de classes abstraites du framework, et pour son propre
+    code on utilise des interfaces plus de l'injection. Une hiérarchie de classes à trois niveaux est
+    presque toujours le symptôme d'une abstraction ratée.
+  </div>
+
+  <h2 id="generiques">Génériques</h2>
+  <p>Écrire du code paramétré par un type, <strong>sans perdre la vérification statique</strong>. C'est
+  ce qui manque cruellement à PHP.</p>
+
+  <pre><code><span class="c">// Une pile typée, réutilisable pour n'importe quel T</span>
+<span class="k">public class</span> <span class="h">Pile</span>&lt;<span class="h">T</span>&gt;
+{
+    <span class="k">private readonly</span> <span class="h">List</span>&lt;<span class="h">T</span>&gt; _elements = [];
+
+    <span class="k">public void</span> Empiler(<span class="h">T</span> element) =&gt; _elements.Add(element);
+
+    <span class="k">public</span> <span class="h">T</span> Depiler()
+    {
+        <span class="k">if</span> (_elements.Count == <span class="n">0</span>) <span class="k">throw new</span> <span class="h">InvalidOperationException</span>(<span class="o">"Pile vide"</span>);
+        <span class="h">T</span> dernier = _elements[^<span class="n">1</span>];        <span class="c">// ^1 = dernier élément</span>
+        _elements.RemoveAt(_elements.Count - <span class="n">1</span>);
+        <span class="k">return</span> dernier;
+    }
+
+    <span class="k">public int</span> Nombre =&gt; _elements.Count;
+}
+
+<span class="k">var</span> pile = <span class="k">new</span> <span class="h">Pile</span>&lt;<span class="k">string</span>&gt;();
+pile.Empiler(<span class="o">"a"</span>);
+pile.Empiler(<span class="n">42</span>);              <span class="c">// ERREUR de compilation</span>
+<span class="k">string</span> s = pile.Depiler();  <span class="c">// pas de cast : le type est connu</span></code></pre>
+
+  <p>Les <strong>contraintes</strong> restreignent ce que <code>T</code> peut être, et débloquent ce que
+  tu peux en faire :</p>
+
+  <pre><code><span class="c">// T doit implémenter IComparable&lt;T&gt; → on peut appeler CompareTo</span>
+<span class="k">public static</span> <span class="h">T</span> Max&lt;<span class="h">T</span>&gt;(<span class="h">T</span> a, <span class="h">T</span> b) <span class="k">where</span> <span class="h">T</span> : <span class="h">IComparable</span>&lt;<span class="h">T</span>&gt;
+    =&gt; a.CompareTo(b) &gt;= <span class="n">0</span> ? a : b;
+
+<span class="c">// T doit être une classe ET avoir un constructeur sans paramètre</span>
+<span class="k">public static</span> <span class="h">T</span> Creer&lt;<span class="h">T</span>&gt;() <span class="k">where</span> <span class="h">T</span> : <span class="k">class</span>, <span class="k">new</span>() =&gt; <span class="k">new</span> <span class="h">T</span>();</code></pre>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Contrainte</th><th>Signification</th></tr></thead>
+    <tbody>
+      <tr><td><code>where T : class</code></td><td>type référence</td></tr>
+      <tr><td><code>where T : struct</code></td><td>type valeur non-nullable</td></tr>
+      <tr><td><code>where T : new()</code></td><td>a un constructeur public sans paramètre</td></tr>
+      <tr><td><code>where T : IFoo</code></td><td>implémente <code>IFoo</code></td></tr>
+      <tr><td><code>where T : Base</code></td><td>hérite de <code>Base</code></td></tr>
+      <tr><td><code>where T : notnull</code></td><td>ne peut pas être null</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="php">
+    <strong>Face à PHP et TypeScript.</strong> Les génériques PHP n'existent pas (on annote en PHPDoc et
+    on prie). En TypeScript, ils existent mais <em>disparaissent à la compilation</em>. En C# ils sont
+    <strong>réifiés</strong> : le runtime connaît vraiment <code>List&lt;int&gt;</code>, il en génère du
+    code spécialisé, et <code>typeof(T)</code> fonctionne. C'est à la fois plus sûr et plus rapide.
+  </div>
+
+  <h2 id="delegues">Délégués &amp; lambdas</h2>
+  <p>Un délégué est un <strong>type qui représente une fonction</strong>. C'est le pendant typé du
+  « les fonctions sont des valeurs » de JavaScript.</p>
+
+  <p>En pratique on n'écrit presque jamais <code>delegate</code> : on utilise les deux types intégrés.</p>
+
+  <pre><code><span class="c">// Func&lt;entrées..., sortie&gt; — le DERNIER paramètre est le type de retour</span>
+<span class="h">Func</span>&lt;<span class="k">int</span>, <span class="k">int</span>&gt; doubler = x =&gt; x * <span class="n">2</span>;
+<span class="h">Func</span>&lt;<span class="k">int</span>, <span class="k">int</span>, <span class="k">int</span>&gt; additionner = (a, b) =&gt; a + b;
+<span class="h">Func</span>&lt;<span class="k">string</span>&gt; maintenant = () =&gt; <span class="h">DateTime</span>.Now.ToString();
+
+<span class="c">// Action&lt;entrées...&gt; — ne retourne rien</span>
+<span class="h">Action</span>&lt;<span class="k">string</span>&gt; journaliser = msg =&gt; <span class="h">Console</span>.WriteLine(<span class="o">$"[LOG] {msg}"</span>);
+<span class="h">Action</span> rien = () =&gt; { };
+
+<span class="c">// Predicate&lt;T&gt; = Func&lt;T, bool&gt;, par convention</span>
+<span class="h">Predicate</span>&lt;<span class="k">int</span>&gt; estPair = n =&gt; n % <span class="n">2</span> == <span class="n">0</span>;
+
+<span class="h">Console</span>.WriteLine(doubler(<span class="n">21</span>));           <span class="c">// 42</span>
+journaliser(<span class="o">"démarrage"</span>);</code></pre>
+
+  <p>Une lambda capture les variables de son environnement (une <em>closure</em>), exactement comme en
+  JavaScript :</p>
+
+  <pre><code><span class="k">int</span> facteur = <span class="n">3</span>;
+<span class="h">Func</span>&lt;<span class="k">int</span>, <span class="k">int</span>&gt; multiplier = x =&gt; x * facteur;   <span class="c">// capture facteur</span>
+facteur = <span class="n">10</span>;
+<span class="h">Console</span>.WriteLine(multiplier(<span class="n">2</span>));                <span class="c">// 20 — capture par référence !</span></code></pre>
+
+  <div class="warn">
+    <strong>Capture par référence, pas par valeur.</strong> La lambda voit la variable, pas une copie de
+    sa valeur au moment de la création. En C# moderne, la variable de boucle <code>foreach</code> est
+    capturée fraîchement à chaque tour (contrairement à <code>for</code>, où <code>i</code> est unique).
+    C'est le même piège que <code>var</code> vs <code>let</code> en JavaScript.
+  </div>
+
+  <p>Passer une fonction en paramètre est l'idiome fondamental de LINQ (thème 04) :</p>
+
+  <pre><code><span class="h">List</span>&lt;<span class="k">int</span>&gt; Filtrer(<span class="h">List</span>&lt;<span class="k">int</span>&gt; source, <span class="h">Func</span>&lt;<span class="k">int</span>, <span class="k">bool</span>&gt; predicat)
+{
+    <span class="h">List</span>&lt;<span class="k">int</span>&gt; resultat = [];
+    <span class="k">foreach</span> (<span class="k">var</span> n <span class="k">in</span> source)
+        <span class="k">if</span> (predicat(n)) resultat.Add(n);
+    <span class="k">return</span> resultat;
+}
+
+<span class="k">var</span> pairs = Filtrer(nombres, n =&gt; n % <span class="n">2</span> == <span class="n">0</span>);</code></pre>
+
+  <h2 id="extensions">Méthodes d'extension</h2>
+  <p>Ajouter une méthode à un type <strong>que tu ne possèdes pas</strong>, sans hériter ni modifier sa
+  source. C'est le mécanisme sur lequel repose LINQ tout entier.</p>
+
+  <pre><code><span class="k">public static class</span> <span class="h">ExtensionsChaine</span>       <span class="c">// classe statique</span>
+{
+    <span class="c">// le "this" sur le 1er paramètre fait la magie</span>
+    <span class="k">public static bool</span> EstEmailValide(<span class="k">this string</span> valeur)
+        =&gt; valeur.Contains(<span class="o">'@'</span>) &amp;&amp; valeur.Contains(<span class="o">'.'</span>);
+
+    <span class="k">public static string</span> Tronquer(<span class="k">this string</span> valeur, <span class="k">int</span> max)
+        =&gt; valeur.Length &lt;= max ? valeur : valeur[..max] + <span class="o">"…"</span>;
+}
+
+<span class="c">// Utilisation : comme si string avait toujours eu ces méthodes</span>
+<span class="k">bool</span> ok = <span class="o">"p@ex.com"</span>.EstEmailValide();
+<span class="k">string</span> court = titre.Tronquer(<span class="n">50</span>);</code></pre>
+
+  <p><code>valeur[..max]</code> est un <em>range</em> : « du début jusqu'à l'index max ». Avec
+  <code>^</code> pour compter depuis la fin : <code>s[^3..]</code> = les trois derniers caractères.</p>
+
+  <div class="note">
+    <strong>Ce n'est que du sucre.</strong> <code>"x".EstEmailValide()</code> est compilé en
+    <code>ExtensionsChaine.EstEmailValide("x")</code>. Aucune modification du type <code>string</code>,
+    aucun coût. La méthode n'est visible que si son namespace est importé — d'où les <code>using</code>
+    parfois mystérieux en haut des fichiers.
+  </div>
+
+  <h2 id="exceptions">Exceptions</h2>
+  <pre><code><span class="k">try</span>
+{
+    <span class="k">var</span> contenu = <span class="h">File</span>.ReadAllText(<span class="o">"config.json"</span>);
+    <span class="k">var</span> port = <span class="k">int</span>.Parse(contenu);
+}
+<span class="k">catch</span> (<span class="h">FileNotFoundException</span> ex)
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">$"Fichier absent : {ex.FileName}"</span>);
+}
+<span class="k">catch</span> (<span class="h">FormatException</span>) <span class="k">when</span> (<span class="h">Environment</span>.UserInteractive)   <span class="c">// filtre</span>
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">"Format invalide"</span>);
+}
+<span class="k">catch</span> (<span class="h">Exception</span> ex)
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">$"Erreur inattendue : {ex.Message}"</span>);
+    <span class="k">throw</span>;                    <span class="c">// relance en PRÉSERVANT la pile d'appels</span>
+    <span class="c">// throw ex;             ← ÉCRASE la pile. Ne fais jamais ça.</span>
+}
+<span class="k">finally</span>
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">"Toujours exécuté"</span>);
+}</code></pre>
+
+  <p>Définir sa propre exception métier :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">SoldeInsuffisantException</span>(<span class="k">decimal</span> manquant)
+    : <span class="h">Exception</span>(<span class="o">$"Il manque {manquant:C} sur le compte"</span>)
+{
+    <span class="k">public decimal</span> Manquant { <span class="k">get</span>; } = manquant;
+}</code></pre>
+
+  <div class="danger">
+    <strong>Les exceptions coûtent cher.</strong> Lever une exception en .NET capture la pile d'appels :
+    c'est plusieurs microsecondes, contre quelques nanosecondes pour un <code>return</code>. Ne les
+    utilise <em>jamais</em> pour du flux de contrôle normal. « L'utilisateur a saisi un mauvais mot de
+    passe » n'est pas exceptionnel : retourne un résultat. « Le disque est plein » l'est.
+  </div>
+
+  <h2 id="idisposable">IDisposable &amp; using</h2>
+  <p>Le garbage collector libère la mémoire, mais il ne sait rien des fichiers ouverts, des connexions
+  réseau ou des handles système. Ces ressources se libèrent explicitement via
+  <code>IDisposable</code>.</p>
+
+  <pre><code><span class="c">// using classique : Dispose() appelé à la fermeture de l'accolade</span>
+<span class="k">using</span> (<span class="k">var</span> flux = <span class="k">new</span> <span class="h">StreamReader</span>(<span class="o">"donnees.txt"</span>))
+{
+    <span class="h">Console</span>.WriteLine(flux.ReadToEnd());
+}   <span class="c">// flux.Dispose() ici, même en cas d'exception</span>
+
+<span class="c">// using declaration (C# 8+) : Dispose() à la fin du bloc englobant</span>
+<span class="k">using var</span> flux2 = <span class="k">new</span> <span class="h">StreamReader</span>(<span class="o">"donnees.txt"</span>);
+<span class="h">Console</span>.WriteLine(flux2.ReadToEnd());</code></pre>
+
+  <p>Implémenter <code>IDisposable</code> pour ses propres ressources :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">ConnexionTemp</span> : <span class="h">IDisposable</span>
+{
+    <span class="k">private readonly</span> <span class="h">SqlConnection</span> _cnx = <span class="k">new</span>(<span class="o">"..."</span>);
+    <span class="k">private bool</span> _libere;
+
+    <span class="k">public void</span> Dispose()
+    {
+        <span class="k">if</span> (_libere) <span class="k">return</span>;
+        _cnx.Dispose();
+        _libere = <span class="k">true</span>;
+    }
+}</code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Propriétés plutôt que champs publics. Interfaces pour découpler. Héritage
+    avec parcimonie, et <code>virtual</code> explicite. Génériques réifiés et contraints.
+    <code>Func</code>/<code>Action</code> pour passer du comportement. Méthodes d'extension pour enrichir
+    les types des autres. <code>using</code> pour toute ressource non managée.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Une classe qui protège ses invariants</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris une classe <code>Temperature</code> qui stocke une valeur en Celsius. Impose qu'elle ne
+      descende jamais sous le zéro absolu (−273,15 °C). Expose une propriété calculée
+      <code>Fahrenheit</code> en lecture seule. Rends impossible la création d'une température
+      invalide.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">Temperature</span>
+{
+    <span class="k">public const double</span> ZeroAbsolu = <span class="n">-273.15</span>;
+
+    <span class="k">public double</span> Celsius { <span class="k">get</span>; }
+    <span class="k">public double</span> Fahrenheit =&gt; Celsius * <span class="n">9</span> / <span class="n">5</span> + <span class="n">32</span>;
+
+    <span class="k">public</span> <span class="h">Temperature</span>(<span class="k">double</span> celsius)
+    {
+        <span class="k">if</span> (celsius &lt; ZeroAbsolu)
+            <span class="k">throw new</span> <span class="h">ArgumentOutOfRangeException</span>(
+                nameof(celsius), celsius, <span class="o">$"Minimum : {ZeroAbsolu} °C"</span>);
+
+        Celsius = celsius;
+    }
+}</code></pre>
+        <p>Trois choix délibérés. <code>Celsius</code> n'a pas de <code>set</code> : une fois construit,
+        l'objet est immuable, donc toujours valide — l'invariant ne peut pas être cassé <em>après</em> la
+        construction. <code>Fahrenheit</code> est calculée : aucun risque de désynchronisation entre deux
+        champs. Et la validation est dans le constructeur, seul point d'entrée. Il est
+        <strong>impossible</strong> d'obtenir une instance invalide de cette classe.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Découpler avec une interface</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Une classe <code>ServiceCommande</code> envoie un email de confirmation. Actuellement elle fait
+      <code>new SmtpClient()</code> directement — impossible à tester. Refactore-la pour qu'elle dépende
+      d'une interface. Puis écris une implémentation de test qui enregistre les messages en mémoire au
+      lieu de les envoyer.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public interface</span> <span class="h">IEnvoyeurEmail</span>
+{
+    <span class="k">void</span> Envoyer(<span class="k">string</span> a, <span class="k">string</span> sujet, <span class="k">string</span> corps);
+}
+
+<span class="k">public class</span> <span class="h">ServiceCommande</span>(<span class="h">IEnvoyeurEmail</span> email)
+{
+    <span class="k">public void</span> Valider(<span class="k">string</span> clientEmail, <span class="k">int</span> numero)
+    {
+        <span class="c">// ... logique métier ...</span>
+        email.Envoyer(clientEmail, <span class="o">"Commande confirmée"</span>, <span class="o">$"Commande n°{numero}"</span>);
+    }
+}
+
+<span class="c">// Production</span>
+<span class="k">public class</span> <span class="h">EnvoyeurSmtp</span> : <span class="h">IEnvoyeurEmail</span>
+{
+    <span class="k">public void</span> Envoyer(<span class="k">string</span> a, <span class="k">string</span> sujet, <span class="k">string</span> corps) { <span class="c">/* SMTP réel */</span> }
+}
+
+<span class="c">// Test</span>
+<span class="k">public class</span> <span class="h">EnvoyeurEnMemoire</span> : <span class="h">IEnvoyeurEmail</span>
+{
+    <span class="k">public</span> <span class="h">List</span>&lt;(<span class="k">string</span> A, <span class="k">string</span> Sujet, <span class="k">string</span> Corps)&gt; Envoyes { <span class="k">get</span>; } = [];
+
+    <span class="k">public void</span> Envoyer(<span class="k">string</span> a, <span class="k">string</span> sujet, <span class="k">string</span> corps)
+        =&gt; Envoyes.Add((a, sujet, corps));
+}</code></pre>
+        <p>Le test devient trivial :</p>
+        <pre><code><span class="k">var</span> faux = <span class="k">new</span> <span class="h">EnvoyeurEnMemoire</span>();
+<span class="k">var</span> service = <span class="k">new</span> <span class="h">ServiceCommande</span>(faux);
+
+service.Valider(<span class="o">"p@ex.com"</span>, <span class="n">42</span>);
+
+<span class="h">Console</span>.WriteLine(faux.Envoyes.Count);          <span class="c">// 1</span>
+<span class="h">Console</span>.WriteLine(faux.Envoyes[<span class="n">0</span>].Sujet);       <span class="c">// Commande confirmée</span></code></pre>
+        <p><code>(string A, string Sujet, string Corps)</code> est un <strong>tuple nommé</strong> :
+        un type anonyme léger, parfait pour un besoin local comme celui-ci. C'est exactement ce que fera
+        une bibliothèque de mocks au thème 09, en générant l'implémentation à ta place.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Un cache générique</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris une classe <code>Cache&lt;TCle, TValeur&gt;</code> avec une méthode
+      <code>TValeur Obtenir(TCle cle, Func&lt;TValeur&gt; fabrique)</code> : si la clé est présente, retourne
+      la valeur stockée ; sinon appelle la fabrique, stocke le résultat et le retourne. Contrains
+      <code>TCle</code> à être non-null.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">Cache</span>&lt;<span class="h">TCle</span>, <span class="h">TValeur</span>&gt; <span class="k">where</span> <span class="h">TCle</span> : notnull
+{
+    <span class="k">private readonly</span> <span class="h">Dictionary</span>&lt;<span class="h">TCle</span>, <span class="h">TValeur</span>&gt; _entrees = [];
+
+    <span class="k">public</span> <span class="h">TValeur</span> Obtenir(<span class="h">TCle</span> cle, <span class="h">Func</span>&lt;<span class="h">TValeur</span>&gt; fabrique)
+    {
+        <span class="k">if</span> (_entrees.TryGetValue(cle, <span class="k">out var</span> existante))
+            <span class="k">return</span> existante;
+
+        <span class="k">var</span> valeur = fabrique();
+        _entrees[cle] = valeur;
+        <span class="k">return</span> valeur;
+    }
+}
+
+<span class="k">var</span> cache = <span class="k">new</span> <span class="h">Cache</span>&lt;<span class="k">int</span>, <span class="k">string</span>&gt;();
+<span class="k">string</span> a = cache.Obtenir(<span class="n">1</span>, () =&gt; { <span class="h">Console</span>.WriteLine(<span class="o">"calcul"</span>); <span class="k">return</span> <span class="o">"un"</span>; });
+<span class="k">string</span> b = cache.Obtenir(<span class="n">1</span>, () =&gt; { <span class="h">Console</span>.WriteLine(<span class="o">"calcul"</span>); <span class="k">return</span> <span class="o">"un"</span>; });
+<span class="c">// "calcul" n'est affiché qu'une fois</span></code></pre>
+        <p><code>TryGetValue</code> avec <code>out</code> évite la double recherche que ferait
+        <code>if (dico.ContainsKey(c)) return dico[c];</code>. La contrainte <code>notnull</code> est
+        exigée par <code>Dictionary</code> lui-même : une clé null n'a pas de hash.</p>
+        <p>Note bien : ce cache <strong>n'est pas thread-safe</strong>. En web .NET, deux requêtes
+        simultanées peuvent corrompre le <code>Dictionary</code> interne. La version de production
+        s'appelle <code>ConcurrentDictionary</code> — souviens-toi de l'exercice 5 du thème 01.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Reconstruire <code>Where</code> et <code>Select</code></span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Sans utiliser LINQ, écris deux méthodes d'extension sur <code>List&lt;T&gt;</code> :
+      <code>Filtrer(Func&lt;T, bool&gt;)</code> et <code>Transformer&lt;T, TRes&gt;(Func&lt;T, TRes&gt;)</code>.
+      Enchaîne-les pour obtenir les carrés des nombres pairs d'une liste.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public static class</span> <span class="h">ExtensionsListe</span>
+{
+    <span class="k">public static</span> <span class="h">List</span>&lt;<span class="h">T</span>&gt; Filtrer&lt;<span class="h">T</span>&gt;(<span class="k">this</span> <span class="h">List</span>&lt;<span class="h">T</span>&gt; source, <span class="h">Func</span>&lt;<span class="h">T</span>, <span class="k">bool</span>&gt; predicat)
+    {
+        <span class="h">List</span>&lt;<span class="h">T</span>&gt; res = [];
+        <span class="k">foreach</span> (<span class="k">var</span> e <span class="k">in</span> source)
+            <span class="k">if</span> (predicat(e)) res.Add(e);
+        <span class="k">return</span> res;
+    }
+
+    <span class="k">public static</span> <span class="h">List</span>&lt;<span class="h">TRes</span>&gt; Transformer&lt;<span class="h">T</span>, <span class="h">TRes</span>&gt;(<span class="k">this</span> <span class="h">List</span>&lt;<span class="h">T</span>&gt; source, <span class="h">Func</span>&lt;<span class="h">T</span>, <span class="h">TRes</span>&gt; f)
+    {
+        <span class="h">List</span>&lt;<span class="h">TRes</span>&gt; res = [];
+        <span class="k">foreach</span> (<span class="k">var</span> e <span class="k">in</span> source) res.Add(f(e));
+        <span class="k">return</span> res;
+    }
+}
+
+<span class="h">List</span>&lt;<span class="k">int</span>&gt; nombres = [<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>, <span class="n">4</span>, <span class="n">5</span>, <span class="n">6</span>];
+
+<span class="k">var</span> resultat = nombres
+    .Filtrer(n =&gt; n % <span class="n">2</span> == <span class="n">0</span>)
+    .Transformer(n =&gt; n * n);        <span class="c">// [4, 16, 36]</span></code></pre>
+        <p>Tu viens de réimplémenter <code>Where</code> et <code>Select</code>. Le chaînage fonctionne
+        parce que chaque méthode retourne une <code>List</code>, sur laquelle la suivante s'applique. La
+        vraie différence avec LINQ, qu'on verra au thème suivant : LINQ opère sur
+        <code>IEnumerable&lt;T&gt;</code> et est <strong>paresseux</strong> — il ne construit aucune liste
+        intermédiaire.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Le piège de la capture dans une boucle</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Prédis la sortie de ces deux boucles, puis exécute-les.</p>
+      <pre><code><span class="k">var</span> actionsA = <span class="k">new</span> <span class="h">List</span>&lt;<span class="h">Action</span>&gt;();
+<span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; <span class="n">3</span>; i++)
+    actionsA.Add(() =&gt; <span class="h">Console</span>.Write(i));
+
+<span class="k">var</span> actionsB = <span class="k">new</span> <span class="h">List</span>&lt;<span class="h">Action</span>&gt;();
+<span class="k">foreach</span> (<span class="k">int</span> j <span class="k">in</span> <span class="h">Enumerable</span>.Range(<span class="n">0</span>, <span class="n">3</span>))
+    actionsB.Add(() =&gt; <span class="h">Console</span>.Write(j));
+
+<span class="k">foreach</span> (<span class="k">var</span> a <span class="k">in</span> actionsA) a();   <span class="c">// ?</span>
+<span class="h">Console</span>.WriteLine();
+<span class="k">foreach</span> (<span class="k">var</span> b <span class="k">in</span> actionsB) b();   <span class="c">// ?</span></code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p><code>actionsA</code> affiche <strong><code>333</code></strong>.
+        <code>actionsB</code> affiche <strong><code>012</code></strong>.</p>
+        <p>Dans la boucle <code>for</code>, il existe <strong>une seule variable <code>i</code></strong>
+        pour toute la boucle. Les trois lambdas capturent la <em>même</em> variable. Quand on les exécute,
+        la boucle est finie et <code>i</code> vaut 3.</p>
+        <p>Dans <code>foreach</code>, la variable d'itération est <strong>recréée à chaque tour</strong>
+        (c'est une garantie du langage depuis C# 5). Chaque lambda capture sa propre variable.</p>
+        <p>Pour corriger la version <code>for</code>, introduis une variable locale par itération :</p>
+        <pre><code><span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; <span class="n">3</span>; i++)
+{
+    <span class="k">int</span> copie = i;                       <span class="c">// une nouvelle variable à chaque tour</span>
+    actionsA.Add(() =&gt; <span class="h">Console</span>.Write(copie));
+}</code></pre>
+        <p>C'est rigoureusement le même problème que <code>var</code> vs <code>let</code> dans une boucle
+        <code>for</code> en JavaScript, avec les mêmes causes (une variable partagée par les closures) et
+        le même remède. Si tu t'es déjà fait avoir en JS, tu ne te feras pas avoir ici.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="02-csharp-bases.html"><span class="dir">← Thème précédent</span><span class="lbl">02 · C# : syntaxe &amp; types</span></a>
+    <a class="next" href="04-collections-linq.html"><span class="dir">Thème suivant →</span><span class="lbl">04 · Collections &amp; LINQ</span></a>
+  </div>
+
+</div>
+</body>
+</html>

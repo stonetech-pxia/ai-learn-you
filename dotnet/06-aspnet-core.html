@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · ASP.NET Core : API web — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 06 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 06</span>
+    <h1>ASP.NET Core : API web</h1>
+    <p class="lead">Le framework web de .NET. Un pipeline de middlewares, deux styles d'écriture
+    (Minimal API et contrôleurs), et une intégration totale avec le système de types. C'est ici que ton
+    expérience Laravel ou Express va payer.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#demarrer">Créer et lancer une API</a></li>
+      <li><a href="#pipeline">Le pipeline de middlewares</a></li>
+      <li><a href="#minimal">Minimal API</a></li>
+      <li><a href="#binding">Liaison des paramètres</a></li>
+      <li><a href="#reponses">Codes de statut &amp; réponses</a></li>
+      <li><a href="#validation">Validation</a></li>
+      <li><a href="#controleurs">Contrôleurs</a></li>
+      <li><a href="#openapi">OpenAPI &amp; documentation</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="demarrer">Créer et lancer une API</h2>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet new</span> webapi -o Boutique.Api --use-controllers <span class="k">false</span>
+<span class="p">$</span> <span class="k">cd</span> Boutique.Api
+<span class="p">$</span> <span class="k">dotnet watch run</span>
+
+<span class="o">Now listening on: http://localhost:5142</span></code></pre>
+
+  <p>Le <code>Program.cs</code> généré tient en quelques lignes. C'est <em>tout</em> le serveur :</p>
+
+  <pre><code><span class="k">var</span> builder = <span class="h">WebApplication</span>.CreateBuilder(args);
+
+<span class="c">// ─── 1. Enregistrement des services (le conteneur DI) ───</span>
+builder.Services.AddOpenApi();
+
+<span class="k">var</span> app = builder.Build();
+
+<span class="c">// ─── 2. Construction du pipeline de middlewares ───</span>
+<span class="k">if</span> (app.Environment.IsDevelopment())
+    app.MapOpenApi();
+
+app.UseHttpsRedirection();
+
+<span class="c">// ─── 3. Les routes ───</span>
+app.MapGet(<span class="o">"/"</span>, () =&gt; <span class="o">"Bonjour"</span>);
+
+app.Run();   <span class="c">// bloque : le serveur écoute</span></code></pre>
+
+  <p>Ces trois phases sont toujours dans cet ordre. Après <code>builder.Build()</code>, on ne peut plus
+  enregistrer de service. Après <code>app.Run()</code>, on ne peut plus rien ajouter.</p>
+
+  <div class="php">
+    <strong>Face à Laravel / Express.</strong> Le serveur HTTP (Kestrel) est <em>intégré</em> : pas
+    d'Apache, pas de Nginx, pas de PHP-FPM. Le processus <code>dotnet</code> écoute lui-même sur le port.
+    En production on met souvent un reverse proxy devant, mais pour le TLS et le load balancing, pas pour
+    exécuter le code. Le modèle est celui d'Express : un serveur, un pipeline, des handlers.
+  </div>
+
+  <h2 id="pipeline">Le pipeline de middlewares</h2>
+  <p>Chaque requête traverse une chaîne de middlewares, puis remonte dans l'autre sens. C'est
+  exactement le modèle des middlewares Express, ou des pipelines Laravel.</p>
+
+  <pre><code><span class="c">     requête ──▶ ┌───────────┐ ──▶ ┌───────────┐ ──▶ ┌───────────┐</span>
+<span class="c">                 │ Exceptions│     │   Auth    │     │  Routing  │──▶ handler</span>
+<span class="c">    réponse ◀── │           │ ◀── │           │ ◀── │           │</span>
+<span class="c">                 └───────────┘     └───────────┘     └───────────┘</span></code></pre>
+
+  <pre><code><span class="c">// Un middleware maison : chronométrer chaque requête</span>
+app.Use(<span class="k">async</span> (context, next) =&gt;
+{
+    <span class="k">var</span> chrono = <span class="h">Stopwatch</span>.StartNew();
+
+    <span class="k">await</span> next(context);        <span class="c">// ← appelle la suite du pipeline</span>
+
+    <span class="k">var</span> ms = chrono.ElapsedMilliseconds;
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{context.Request.Method} {context.Request.Path} → "</span> +
+                      <span class="o">$"{context.Response.StatusCode} en {ms} ms"</span>);
+});</code></pre>
+
+  <div class="danger">
+    <strong>L'ordre est le comportement.</strong> <code>UseAuthentication()</code> doit venir avant
+    <code>UseAuthorization()</code>, qui doit venir avant les endpoints. Un middleware de gestion
+    d'erreurs placé en dernier n'attrapera rien. Un middleware placé après <code>app.Run()</code> ne
+    s'exécutera jamais. Quand une API se comporte bizarrement, <strong>relis l'ordre du pipeline</strong>
+    avant tout le reste.
+  </div>
+
+  <p>L'ordre canonique d'une API professionnelle :</p>
+
+  <pre><code>app.UseExceptionHandler();      <span class="c">// tout en haut : attrape ce qui remonte</span>
+app.UseHttpsRedirection();
+app.UseCors();
+app.UseAuthentication();       <span class="c">// qui es-tu ?</span>
+app.UseAuthorization();        <span class="c">// as-tu le droit ?</span>
+app.MapControllers();          <span class="c">// les endpoints, en dernier</span></code></pre>
+
+  <p><code>app.Use(...)</code> chaîne. <code>app.Run(...)</code> (le middleware, pas la méthode de
+  démarrage) est terminal : il ne rappelle pas <code>next</code>.</p>
+
+  <h2 id="minimal">Minimal API</h2>
+  <p>Le style moderne, idéal pour les API REST. Une route = une lambda.</p>
+
+  <pre><code><span class="k">record</span> <span class="h">Produit</span>(<span class="k">int</span> Id, <span class="k">string</span> Nom, <span class="k">decimal</span> Prix);
+
+<span class="k">var</span> produits = <span class="k">new</span> <span class="h">List</span>&lt;<span class="h">Produit</span>&gt;
+{
+    <span class="k">new</span>(<span class="n">1</span>, <span class="o">"Clavier"</span>, <span class="n">49.90</span>m),
+    <span class="k">new</span>(<span class="n">2</span>, <span class="o">"Souris"</span>,  <span class="n">25.00</span>m),
+};
+
+app.MapGet(<span class="o">"/produits"</span>, () =&gt; produits);
+
+app.MapGet(<span class="o">"/produits/{id:int}"</span>, (<span class="k">int</span> id) =&gt;
+{
+    <span class="k">var</span> p = produits.FirstOrDefault(x =&gt; x.Id == id);
+    <span class="k">return</span> p <span class="k">is null</span> ? <span class="h">Results</span>.NotFound() : <span class="h">Results</span>.Ok(p);
+});
+
+app.MapPost(<span class="o">"/produits"</span>, (<span class="h">Produit</span> nouveau) =&gt;
+{
+    produits.Add(nouveau);
+    <span class="k">return</span> <span class="h">Results</span>.Created(<span class="o">$"/produits/{nouveau.Id}"</span>, nouveau);
+});
+
+app.MapDelete(<span class="o">"/produits/{id:int}"</span>, (<span class="k">int</span> id) =&gt;
+{
+    <span class="k">int</span> retires = produits.RemoveAll(x =&gt; x.Id == id);
+    <span class="k">return</span> retires &gt; <span class="n">0</span> ? <span class="h">Results</span>.NoContent() : <span class="h">Results</span>.NotFound();
+});</code></pre>
+
+  <p>La sérialisation JSON est automatique dans les deux sens : retourner un objet produit du JSON,
+  recevoir du JSON peuple un paramètre typé. Aucune configuration.</p>
+
+  <p><code>{id:int}</code> est une <strong>contrainte de route</strong> : une requête sur
+  <code>/produits/abc</code> ne correspond pas et retourne 404 avant même d'entrer dans le handler.
+  Les contraintes courantes : <code>:int</code>, <code>:guid</code>, <code>:min(1)</code>,
+  <code>:alpha</code>, <code>:length(2,50)</code>.</p>
+
+  <h3>Grouper les routes</h3>
+  <pre><code><span class="k">var</span> groupe = app.MapGroup(<span class="o">"/api/v1/produits"</span>)
+                .WithTags(<span class="o">"Produits"</span>)
+                .RequireAuthorization();
+
+groupe.MapGet(<span class="o">"/"</span>,        () =&gt; produits);
+groupe.MapGet(<span class="o">"/{id:int}"</span>, (<span class="k">int</span> id) =&gt; ...);
+groupe.MapPost(<span class="o">"/"</span>,       (<span class="h">Produit</span> p) =&gt; ...);</code></pre>
+
+  <h2 id="binding">Liaison des paramètres</h2>
+  <p>ASP.NET déduit d'où vient chaque paramètre. Les règles, par ordre de priorité :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Paramètre</th><th>Source déduite</th><th>Exemple</th></tr></thead>
+    <tbody>
+      <tr><td>Nom présent dans le template de route</td><td>route</td><td><code>/{id}</code> → <code>int id</code></td></tr>
+      <tr><td>Type simple (int, string, Guid…)</td><td>query string</td><td><code>?page=2</code> → <code>int page</code></td></tr>
+      <tr><td>Type complexe</td><td>corps JSON</td><td><code>Produit p</code></td></tr>
+      <tr><td>Type enregistré dans le conteneur DI</td><td>injection</td><td><code>IServiceProduit svc</code></td></tr>
+      <tr><td><code>HttpContext</code>, <code>CancellationToken</code></td><td>fournis par le framework</td><td></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Pour lever toute ambiguïté, annote explicitement :</p>
+
+  <pre><code>app.MapGet(<span class="o">"/recherche"</span>, (
+    [<span class="h">FromQuery</span>] <span class="k">string</span> q,
+    [<span class="h">FromQuery</span>] <span class="k">int</span> page,
+    [<span class="h">FromHeader</span>(Name = <span class="o">"X-Trace-Id"</span>)] <span class="k">string</span>? trace,
+    [<span class="h">FromServices</span>] <span class="h">IServiceProduit</span> service,
+    <span class="h">CancellationToken</span> ct) =&gt;
+{
+    <span class="k">return</span> service.RechercherAsync(q, page, ct);
+});</code></pre>
+
+  <div class="tip">
+    <strong>Prends toujours le <code>CancellationToken</code>.</strong> ASP.NET Core le remplit avec
+    <code>HttpContext.RequestAborted</code>, annulé quand le client ferme la connexion. Le propager
+    jusqu'à ta base de données évite de calculer des réponses que personne n'attend plus — un gain réel
+    sous charge.
+  </div>
+
+  <h2 id="reponses">Codes de statut &amp; réponses</h2>
+  <pre><code><span class="h">Results</span>.Ok(objet)                    <span class="c">// 200 + JSON</span>
+<span class="h">Results</span>.Created(uri, objet)         <span class="c">// 201 + en-tête Location</span>
+<span class="h">Results</span>.NoContent()                 <span class="c">// 204</span>
+<span class="h">Results</span>.BadRequest(erreur)          <span class="c">// 400</span>
+<span class="h">Results</span>.Unauthorized()               <span class="c">// 401</span>
+<span class="h">Results</span>.Forbid()                     <span class="c">// 403</span>
+<span class="h">Results</span>.NotFound()                   <span class="c">// 404</span>
+<span class="h">Results</span>.Conflict(erreur)             <span class="c">// 409</span>
+<span class="h">Results</span>.ValidationProblem(erreurs)   <span class="c">// 400 au format ProblemDetails</span>
+<span class="h">Results</span>.Problem(<span class="o">"Détail"</span>, statusCode: <span class="n">500</span>)</code></pre>
+
+  <p>Retourner un objet nu équivaut à <code>Results.Ok(objet)</code>. Mais dès qu'un endpoint a
+  plusieurs issues, déclare-les avec <code>TypedResults</code> — le type de retour documente le contrat
+  et alimente OpenAPI :</p>
+
+  <pre><code>app.MapGet(<span class="o">"/produits/{id:int}"</span>,
+    <span class="h">Results</span>&lt;<span class="h">Ok</span>&lt;<span class="h">Produit</span>&gt;, <span class="h">NotFound</span>&gt; (<span class="k">int</span> id) =&gt;
+    {
+        <span class="k">var</span> p = produits.FirstOrDefault(x =&gt; x.Id == id);
+        <span class="k">return</span> p <span class="k">is null</span>
+            ? <span class="h">TypedResults</span>.NotFound()
+            : <span class="h">TypedResults</span>.Ok(p);
+    });</code></pre>
+
+  <p>Le compilateur vérifie maintenant que tu ne retournes que 200 ou 404.</p>
+
+  <h3>ProblemDetails : le format d'erreur standard</h3>
+  <p>La RFC 9457 définit un format JSON d'erreur. ASP.NET l'implémente nativement.</p>
+
+  <pre><code>builder.Services.AddProblemDetails();
+app.UseExceptionHandler();</code></pre>
+
+  <pre><code><span class="c">// Réponse produite en cas d'exception non gérée</span>
+{
+  <span class="o">"type"</span>: <span class="o">"https://tools.ietf.org/html/rfc9110#section-15.6.1"</span>,
+  <span class="o">"title"</span>: <span class="o">"An error occurred while processing your request."</span>,
+  <span class="o">"status"</span>: <span class="n">500</span>,
+  <span class="o">"traceId"</span>: <span class="o">"00-8f2b...-01"</span>
+}</code></pre>
+
+  <div class="warn">
+    <strong>Ne renvoie jamais une trace de pile au client.</strong> En développement,
+    <code>app.UseDeveloperExceptionPage()</code> affiche tout. En production,
+    <code>UseExceptionHandler()</code> renvoie un ProblemDetails neutre et journalise les détails côté
+    serveur. Le <code>traceId</code> permet de relier le rapport de l'utilisateur au log.
+  </div>
+
+  <h2 id="validation">Validation</h2>
+  <p>Les attributs de <code>System.ComponentModel.DataAnnotations</code> déclarent les règles sur le
+  type lui-même :</p>
+
+  <pre><code><span class="k">public record</span> <span class="h">CreerProduit</span>
+{
+    [<span class="h">Required</span>, <span class="h">StringLength</span>(<span class="n">100</span>, MinimumLength = <span class="n">2</span>)]
+    <span class="k">public required string</span> Nom { <span class="k">get</span>; <span class="k">init</span>; }
+
+    [<span class="h">Range</span>(<span class="n">0.01</span>, <span class="n">100_000</span>)]
+    <span class="k">public decimal</span> Prix { <span class="k">get</span>; <span class="k">init</span>; }
+
+    [<span class="h">EmailAddress</span>]
+    <span class="k">public string</span>? ContactFournisseur { <span class="k">get</span>; <span class="k">init</span>; }
+}</code></pre>
+
+  <p>En Minimal API (.NET 10+), active la validation automatique :</p>
+
+  <pre><code>builder.Services.AddValidation();
+
+app.MapPost(<span class="o">"/produits"</span>, (<span class="h">CreerProduit</span> dto) =&gt; { ... });
+<span class="c">// Un DTO invalide → 400 + ProblemDetails détaillant chaque champ, sans code</span></code></pre>
+
+  <p>Sur les versions antérieures, ou pour des règles métier complexes (« la date de fin doit suivre la
+  date de début », « ce SKU doit être unique en base »), la bibliothèque
+  <strong>FluentValidation</strong> est le standard de fait :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">CreerProduitValidator</span> : <span class="h">AbstractValidator</span>&lt;<span class="h">CreerProduit</span>&gt;
+{
+    <span class="k">public</span> <span class="h">CreerProduitValidator</span>(<span class="h">IDepotProduit</span> depot)
+    {
+        RuleFor(x =&gt; x.Nom).NotEmpty().MaximumLength(<span class="n">100</span>);
+        RuleFor(x =&gt; x.Prix).GreaterThan(<span class="n">0</span>);
+        RuleFor(x =&gt; x.Sku)
+            .MustAsync(<span class="k">async</span> (sku, ct) =&gt; !<span class="k">await</span> depot.SkuExisteAsync(sku, ct))
+            .WithMessage(<span class="o">"Ce SKU existe déjà"</span>);
+    }
+}</code></pre>
+
+  <div class="danger">
+    <strong>Le DTO n'est pas l'entité.</strong> Ne lie jamais directement le corps JSON à ton entité de
+    base de données. Un attaquant enverrait <code>{"nom":"x","estAdmin":true}</code> et modifierait un
+    champ que tu n'avais pas prévu d'exposer (<em>over-posting</em>). Un DTO d'entrée par cas d'usage,
+    contenant exactement les champs autorisés. C'est le pendant du <code>$fillable</code> d'Eloquent, en
+    plus explicite.
+  </div>
+
+  <h2 id="controleurs">Contrôleurs</h2>
+  <p>Le style classique, plus adapté aux gros projets : chaque contrôleur regroupe les actions d'une
+  ressource, et l'injection de dépendances se fait par constructeur.</p>
+
+  <pre><code>builder.Services.AddControllers();
+<span class="c">// ...</span>
+app.MapControllers();</code></pre>
+
+  <pre><code>[<span class="h">ApiController</span>]
+[<span class="h">Route</span>(<span class="o">"api/[controller]"</span>)]        <span class="c">// → /api/produits</span>
+<span class="k">public class</span> <span class="h">ProduitsController</span>(<span class="h">IServiceProduit</span> service) : <span class="h">ControllerBase</span>
+{
+    [<span class="h">HttpGet</span>]
+    <span class="k">public async</span> <span class="h">Task</span>&lt;<span class="h">ActionResult</span>&lt;<span class="h">IEnumerable</span>&lt;<span class="h">Produit</span>&gt;&gt;&gt; Lister(
+        [<span class="h">FromQuery</span>] <span class="k">int</span> page = <span class="n">1</span>, <span class="h">CancellationToken</span> ct = <span class="k">default</span>)
+    {
+        <span class="k">return</span> Ok(<span class="k">await</span> service.ListerAsync(page, ct));
+    }
+
+    [<span class="h">HttpGet</span>(<span class="o">"{id:int}"</span>, Name = <span class="o">"ObtenirProduit"</span>)]
+    <span class="k">public async</span> <span class="h">Task</span>&lt;<span class="h">ActionResult</span>&lt;<span class="h">Produit</span>&gt;&gt; Obtenir(<span class="k">int</span> id, <span class="h">CancellationToken</span> ct)
+    {
+        <span class="k">var</span> p = <span class="k">await</span> service.TrouverAsync(id, ct);
+        <span class="k">return</span> p <span class="k">is null</span> ? NotFound() : Ok(p);
+    }
+
+    [<span class="h">HttpPost</span>]
+    [<span class="h">ProducesResponseType</span>(<span class="h">StatusCodes</span>.Status201Created)]
+    <span class="k">public async</span> <span class="h">Task</span>&lt;<span class="h">ActionResult</span>&lt;<span class="h">Produit</span>&gt;&gt; Creer(<span class="h">CreerProduit</span> dto, <span class="h">CancellationToken</span> ct)
+    {
+        <span class="k">var</span> cree = <span class="k">await</span> service.CreerAsync(dto, ct);
+        <span class="k">return</span> CreatedAtRoute(<span class="o">"ObtenirProduit"</span>, <span class="k">new</span> { id = cree.Id }, cree);
+    }
+}</code></pre>
+
+  <p>L'attribut <code>[ApiController]</code> active plusieurs comportements automatiques : validation du
+  modèle (400 automatique si les DataAnnotations échouent), inférence des sources de paramètres, et
+  réponses d'erreur au format ProblemDetails.</p>
+
+  <div class="tip">
+    <strong>Minimal API ou contrôleurs ?</strong> Les performances sont équivalentes. Minimal API pour
+    les petites API, les microservices, les endpoints ciblés. Contrôleurs quand tu as beaucoup de
+    ressources, des filtres transverses, ou une équipe habituée à MVC. Les deux peuvent coexister dans
+    la même application. Ne perds pas de temps sur ce choix.
+  </div>
+
+  <h2 id="openapi">OpenAPI &amp; documentation</h2>
+  <p>Depuis .NET 9, la génération OpenAPI est intégrée (elle remplace Swashbuckle) :</p>
+
+  <pre><code>builder.Services.AddOpenApi();
+
+<span class="k">if</span> (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();          <span class="c">// → /openapi/v1.json</span>
+    app.MapScalarApiReference(); <span class="c">// → /scalar/v1  (UI interactive, paquet Scalar)</span>
+}</code></pre>
+
+  <p>Enrichir la documentation d'un endpoint Minimal API :</p>
+
+  <pre><code>app.MapGet(<span class="o">"/produits/{id:int}"</span>, ...)
+   .WithName(<span class="o">"ObtenirProduit"</span>)
+   .WithSummary(<span class="o">"Récupère un produit par son identifiant"</span>)
+   .Produces&lt;<span class="h">Produit</span>&gt;(<span class="h">StatusCodes</span>.Status200OK)
+   .Produces(<span class="h">StatusCodes</span>.Status404NotFound);</code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Trois phases : services → pipeline → run. L'ordre des middlewares
+    <em>est</em> le comportement. Minimal API pour aller vite, contrôleurs pour structurer. DTO d'entrée
+    distinct de l'entité, toujours. <code>CancellationToken</code> sur chaque endpoint. ProblemDetails
+    pour les erreurs.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Crée le projet : <code>dotnet new webapi -o Taches.Api --use-controllers false &amp;&amp; cd Taches.Api</code>.
+    Teste avec <code>curl</code> ou le fichier <code>.http</code> généré.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">CRUD complet en mémoire</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Modélise une <code>Tache(int Id, string Titre, bool Terminee)</code>. Expose les cinq endpoints
+      REST : lister, obtenir par id, créer, modifier, supprimer. Respecte les codes de statut :
+      201 + Location à la création, 204 sur modification et suppression, 404 si l'id n'existe pas.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> app = <span class="h">WebApplication</span>.CreateBuilder(args).Build();
+
+<span class="k">var</span> taches = <span class="k">new</span> <span class="h">List</span>&lt;<span class="h">Tache</span>&gt;();
+<span class="k">int</span> prochainId = <span class="n">1</span>;
+
+<span class="k">var</span> g = app.MapGroup(<span class="o">"/taches"</span>);
+
+g.MapGet(<span class="o">"/"</span>, () =&gt; taches);
+
+g.MapGet(<span class="o">"/{id:int}"</span>, (<span class="k">int</span> id) =&gt;
+    taches.FirstOrDefault(t =&gt; t.Id == id) <span class="k">is</span> { } t
+        ? <span class="h">Results</span>.Ok(t)
+        : <span class="h">Results</span>.NotFound());
+
+g.MapPost(<span class="o">"/"</span>, (<span class="h">CreerTache</span> dto) =&gt;
+{
+    <span class="k">var</span> t = <span class="k">new</span> <span class="h">Tache</span>(prochainId++, dto.Titre, <span class="k">false</span>);
+    taches.Add(t);
+    <span class="k">return</span> <span class="h">Results</span>.Created(<span class="o">$"/taches/{t.Id}"</span>, t);
+});
+
+g.MapPut(<span class="o">"/{id:int}"</span>, (<span class="k">int</span> id, <span class="h">ModifierTache</span> dto) =&gt;
+{
+    <span class="k">int</span> i = taches.FindIndex(t =&gt; t.Id == id);
+    <span class="k">if</span> (i &lt; <span class="n">0</span>) <span class="k">return</span> <span class="h">Results</span>.NotFound();
+
+    taches[i] = taches[i] <span class="k">with</span> { Titre = dto.Titre, Terminee = dto.Terminee };
+    <span class="k">return</span> <span class="h">Results</span>.NoContent();
+});
+
+g.MapDelete(<span class="o">"/{id:int}"</span>, (<span class="k">int</span> id) =&gt;
+    taches.RemoveAll(t =&gt; t.Id == id) &gt; <span class="n">0</span>
+        ? <span class="h">Results</span>.NoContent()
+        : <span class="h">Results</span>.NotFound());
+
+app.Run();
+
+<span class="k">record</span> <span class="h">Tache</span>(<span class="k">int</span> Id, <span class="k">string</span> Titre, <span class="k">bool</span> Terminee);
+<span class="k">record</span> <span class="h">CreerTache</span>(<span class="k">string</span> Titre);                    <span class="c">// pas d'Id : le serveur le fixe</span>
+<span class="k">record</span> <span class="h">ModifierTache</span>(<span class="k">string</span> Titre, <span class="k">bool</span> Terminee);</code></pre>
+        <p>Trois DTO distincts, et c'est délibéré : le client ne choisit pas l'<code>Id</code>, et ne peut
+        pas marquer une tâche terminée à la création. Le motif <code>is { } t</code> signifie « n'est pas
+        null, et appelle-le <code>t</code> ».</p>
+        <p>Cette API n'est <strong>pas thread-safe</strong> : <code>prochainId++</code> et
+        <code>List.Add</code> sur des requêtes concurrentes, c'est le bug du thème 01. Acceptable pour un
+        exercice, jamais en production — on passera à une vraie base au thème 08.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Un middleware de chronométrage</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris un middleware qui ajoute à chaque réponse un en-tête <code>X-Duree-Ms</code> contenant le
+      temps de traitement. Attention : les en-têtes ne peuvent plus être modifiés une fois la réponse
+      commencée. Trouve comment contourner ça.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>app.Use(<span class="k">async</span> (ctx, next) =&gt;
+{
+    <span class="k">var</span> chrono = <span class="h">Stopwatch</span>.StartNew();
+
+    <span class="c">// On s'inscrit AVANT que la réponse ne parte</span>
+    ctx.Response.OnStarting(() =&gt;
+    {
+        ctx.Response.Headers[<span class="o">"X-Duree-Ms"</span>] = chrono.ElapsedMilliseconds.ToString();
+        <span class="k">return</span> <span class="h">Task</span>.CompletedTask;
+    });
+
+    <span class="k">await</span> next(ctx);
+});</code></pre>
+        <p>La version naïve — écrire l'en-tête après <code>await next(ctx)</code> — lève
+        <code>InvalidOperationException: Headers are read-only, response has already started</code> dès
+        que le handler a écrit dans le corps. Kestrel envoie les en-têtes au premier octet écrit ; c'est
+        ce qui permet le streaming des réponses.</p>
+        <p><code>OnStarting</code> enregistre un callback exécuté juste avant l'envoi des en-têtes. Place
+        ce middleware <strong>tout en haut</strong> du pipeline pour mesurer l'ensemble du traitement.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Validation et erreurs propres</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Ajoute à <code>CreerTache</code> les règles : titre requis, entre 3 et 200 caractères. Fais en
+      sorte qu'une requête invalide retourne un 400 au format ProblemDetails listant les champs fautifs,
+      sans écrire de <code>if</code> dans le handler.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">using</span> <span class="h">System.ComponentModel.DataAnnotations</span>;
+
+<span class="k">record</span> <span class="h">CreerTache</span>
+{
+    [<span class="h">Required</span>(ErrorMessage = <span class="o">"Le titre est obligatoire"</span>)]
+    [<span class="h">StringLength</span>(<span class="n">200</span>, MinimumLength = <span class="n">3</span>,
+        ErrorMessage = <span class="o">"Le titre doit faire entre 3 et 200 caractères"</span>)]
+    <span class="k">public required string</span> Titre { <span class="k">get</span>; <span class="k">init</span>; }
+}</code></pre>
+        <pre><code>builder.Services.AddProblemDetails();
+builder.Services.AddValidation();      <span class="c">// .NET 10+</span></code></pre>
+        <p>Sur .NET 8/9, la validation automatique n'existe pas en Minimal API. Un filtre d'endpoint
+        générique fait le travail une fois pour toutes :</p>
+        <pre><code><span class="k">public class</span> <span class="h">ValidationFilter</span>&lt;<span class="h">T</span>&gt; : <span class="h">IEndpointFilter</span> <span class="k">where</span> <span class="h">T</span> : <span class="k">class</span>
+{
+    <span class="k">public async</span> <span class="h">ValueTask</span>&lt;<span class="k">object</span>?&gt; InvokeAsync(
+        <span class="h">EndpointFilterInvocationContext</span> ctx, <span class="h">EndpointFilterDelegate</span> next)
+    {
+        <span class="k">var</span> dto = ctx.Arguments.OfType&lt;<span class="h">T</span>&gt;().FirstOrDefault();
+        <span class="k">if</span> (dto <span class="k">is null</span>) <span class="k">return</span> <span class="h">Results</span>.BadRequest();
+
+        <span class="k">var</span> resultats = <span class="k">new</span> <span class="h">List</span>&lt;<span class="h">ValidationResult</span>&gt;();
+        <span class="k">if</span> (!<span class="h">Validator</span>.TryValidateObject(dto, <span class="k">new</span>(dto), resultats, <span class="k">true</span>))
+        {
+            <span class="k">var</span> erreurs = resultats
+                .SelectMany(r =&gt; r.MemberNames.Select(m =&gt; (Champ: m, r.ErrorMessage)))
+                .GroupBy(x =&gt; x.Champ)
+                .ToDictionary(g =&gt; g.Key, g =&gt; g.Select(x =&gt; x.ErrorMessage!).ToArray());
+
+            <span class="k">return</span> <span class="h">Results</span>.ValidationProblem(erreurs);
+        }
+
+        <span class="k">return await</span> next(ctx);
+    }
+}
+
+g.MapPost(<span class="o">"/"</span>, (<span class="h">CreerTache</span> dto) =&gt; { ... })
+ .AddEndpointFilter&lt;<span class="h">ValidationFilter</span>&lt;<span class="h">CreerTache</span>&gt;&gt;();</code></pre>
+        <p>Réponse obtenue pour <code>{"titre":"ab"}</code> :</p>
+        <pre><code>{
+  <span class="o">"type"</span>: <span class="o">"https://tools.ietf.org/html/rfc9110#section-15.5.1"</span>,
+  <span class="o">"title"</span>: <span class="o">"One or more validation errors occurred."</span>,
+  <span class="o">"status"</span>: <span class="n">400</span>,
+  <span class="o">"errors"</span>: { <span class="o">"Titre"</span>: [<span class="o">"Le titre doit faire entre 3 et 200 caractères"</span>] }
+}</code></pre>
+        <p>Les filtres d'endpoint sont aux Minimal API ce que les middlewares sont au pipeline : une
+        couche réutilisable, mais qui s'exécute <em>après</em> la liaison des paramètres — donc avec accès
+        aux arguments typés.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Pagination et filtrage</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Fais évoluer <code>GET /taches</code> pour accepter <code>?terminee=true&amp;page=2&amp;taille=10</code>
+      et retourner un objet <code>{ total, page, taille, elements: [...] }</code>. Rejette une taille
+      supérieure à 100.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">record</span> <span class="h">PageResultat</span>&lt;<span class="h">T</span>&gt;(<span class="k">int</span> Total, <span class="k">int</span> Page, <span class="k">int</span> Taille, <span class="h">IReadOnlyList</span>&lt;<span class="h">T</span>&gt; Elements);
+
+g.MapGet(<span class="o">"/"</span>, (<span class="k">bool</span>? terminee, <span class="k">int</span> page = <span class="n">1</span>, <span class="k">int</span> taille = <span class="n">20</span>) =&gt;
+{
+    <span class="k">if</span> (page &lt; <span class="n">1</span> || taille &lt; <span class="n">1</span> || taille &gt; <span class="n">100</span>)
+        <span class="k">return</span> <span class="h">Results</span>.BadRequest(<span class="k">new</span> { erreur = <span class="o">"page ≥ 1, taille entre 1 et 100"</span> });
+
+    <span class="h">IEnumerable</span>&lt;<span class="h">Tache</span>&gt; requete = taches;
+
+    <span class="k">if</span> (terminee <span class="k">is</span> { } t)                      <span class="c">// filtre optionnel</span>
+        requete = requete.Where(x =&gt; x.Terminee == t);
+
+    <span class="k">int</span> total = requete.Count();
+
+    <span class="k">var</span> elements = requete
+        .OrderBy(x =&gt; x.Id)                       <span class="c">// tri STABLE obligatoire</span>
+        .Skip((page - <span class="n">1</span>) * taille)
+        .Take(taille)
+        .ToList();
+
+    <span class="k">return</span> <span class="h">Results</span>.Ok(<span class="k">new</span> <span class="h">PageResultat</span>&lt;<span class="h">Tache</span>&gt;(total, page, taille, elements));
+});</code></pre>
+        <p>Le paramètre <code>bool? terminee</code> est nullable : absent de la query string, il vaut null
+        et le filtre est ignoré. Les valeurs par défaut de <code>page</code> et <code>taille</code> rendent
+        les paramètres optionnels.</p>
+        <p>Le <code>OrderBy</code> avant <code>Skip</code>/<code>Take</code> n'est pas cosmétique. Sans
+        ordre déterministe, rien ne garantit que la page 2 ne contient pas un élément déjà vu en page 1 —
+        et sur une vraie base, l'ordre des lignes sans <code>ORDER BY</code> est arbitraire. C'est un bug
+        de pagination extrêmement fréquent.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Gestion globale des exceptions</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Crée une exception métier <code>TacheIntrouvableException</code>. Écris un
+      <code>IExceptionHandler</code> qui la traduit en 404 ProblemDetails, traduit
+      <code>ArgumentException</code> en 400, et tout le reste en 500 — en journalisant l'exception sans
+      jamais l'exposer au client. Vérifie que le <code>traceId</code> est présent dans la réponse.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">TacheIntrouvableException</span>(<span class="k">int</span> id)
+    : <span class="h">Exception</span>(<span class="o">$"La tâche {id} n'existe pas"</span>);
+
+<span class="k">public class</span> <span class="h">GestionnaireErreurs</span>(<span class="h">ILogger</span>&lt;<span class="h">GestionnaireErreurs</span>&gt; logger) : <span class="h">IExceptionHandler</span>
+{
+    <span class="k">public async</span> <span class="h">ValueTask</span>&lt;<span class="k">bool</span>&gt; TryHandleAsync(
+        <span class="h">HttpContext</span> ctx, <span class="h">Exception</span> ex, <span class="h">CancellationToken</span> ct)
+    {
+        (<span class="k">int</span> statut, <span class="k">string</span> titre) = ex <span class="k">switch</span>
+        {
+            <span class="h">TacheIntrouvableException</span> =&gt; (<span class="n">404</span>, <span class="o">"Ressource introuvable"</span>),
+            <span class="h">ArgumentException</span>         =&gt; (<span class="n">400</span>, <span class="o">"Requête invalide"</span>),
+            _                         =&gt; (<span class="n">500</span>, <span class="o">"Erreur interne"</span>)
+        };
+
+        <span class="c">// On journalise TOUT côté serveur, avec la pile complète</span>
+        <span class="k">if</span> (statut == <span class="n">500</span>)
+            logger.LogError(ex, <span class="o">"Exception non gérée sur {Chemin}"</span>, ctx.Request.Path);
+        <span class="k">else</span>
+            logger.LogInformation(<span class="o">"Erreur métier {Statut} : {Message}"</span>, statut, ex.Message);
+
+        ctx.Response.StatusCode = statut;
+
+        <span class="k">await</span> ctx.Response.WriteAsJsonAsync(<span class="k">new</span> <span class="h">ProblemDetails</span>
+        {
+            Status = statut,
+            Title  = titre,
+            <span class="c">// Le message métier est sûr ; celui d'une 500 ne l'est pas</span>
+            Detail = statut == <span class="n">500</span> ? <span class="k">null</span> : ex.Message,
+            Extensions = { [<span class="o">"traceId"</span>] = <span class="h">Activity</span>.Current?.Id ?? ctx.TraceIdentifier }
+        }, ct);
+
+        <span class="k">return true</span>;    <span class="c">// exception traitée, ne pas la relancer</span>
+    }
+}</code></pre>
+        <pre><code>builder.Services.AddExceptionHandler&lt;<span class="h">GestionnaireErreurs</span>&gt;();
+builder.Services.AddProblemDetails();
+
+<span class="k">var</span> app = builder.Build();
+app.UseExceptionHandler();          <span class="c">// EN PREMIER dans le pipeline</span></code></pre>
+        <p>L'asymétrie du <code>Detail</code> est le cœur de l'exercice. Le message d'une exception métier
+        que <em>tu</em> as écrite est destiné au client. Le message d'une exception non prévue peut
+        contenir une chaîne de connexion, un chemin de fichier serveur, un fragment de requête SQL. Il
+        part dans les logs, jamais dans la réponse.</p>
+        <p>Le <code>traceId</code> fait le pont : l'utilisateur te donne l'identifiant affiché, tu
+        retrouves la ligne de log correspondante avec la pile complète. <code>Activity.Current?.Id</code>
+        est l'identifiant de trace distribuée du W3C, qui traverse les appels entre microservices.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="05-async.html"><span class="dir">← Thème précédent</span><span class="lbl">05 · Programmation asynchrone</span></a>
+    <a class="next" href="07-di-config-logging.html"><span class="dir">Thème suivant →</span><span class="lbl">07 · DI, config &amp; logging</span></a>
+  </div>
+
+</div>
+</body>
+</html>

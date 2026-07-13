@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Programmation asynchrone — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 05 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 05</span>
+    <h1>Programmation asynchrone</h1>
+    <p class="lead">Si tu viens de JavaScript, <code>async</code>/<code>await</code> te semblera
+    identique. C'est un piège : la syntaxe est la même, le modèle d'exécution est très différent.
+    En .NET, il y a de vrais threads derrière.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#pourquoi">Pourquoi l'asynchrone</a></li>
+      <li><a href="#task">Task &amp; Task&lt;T&gt;</a></li>
+      <li><a href="#async-await">async / await</a></li>
+      <li><a href="#vs-js">Ce qui diffère de JavaScript</a></li>
+      <li><a href="#parallelisme">Concurrence &amp; parallélisme</a></li>
+      <li><a href="#annulation">Annulation</a></li>
+      <li><a href="#erreurs">Gestion des erreurs</a></li>
+      <li><a href="#pieges">Les quatre pièges mortels</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="pourquoi">Pourquoi l'asynchrone, au juste ?</h2>
+  <p>Une API web .NET dispose d'un <strong>pool de threads</strong> limité. Chaque requête entrante
+  occupe un thread. Si ce thread attend une réponse SQL pendant 50 ms, il est
+  <strong>bloqué</strong> : il ne fait rien, mais il n'est pas disponible pour une autre requête.</p>
+
+  <pre><code><span class="c">// SYNCHRONE : le thread reste bloqué 50 ms à ne rien faire</span>
+<span class="k">public</span> <span class="h">Client</span> Obtenir(<span class="k">int</span> id)
+{
+    <span class="k">return</span> _db.Clients.Find(id);        <span class="c">// thread bloqué pendant l'I/O</span>
+}
+
+<span class="c">// ASYNCHRONE : le thread est RENDU au pool pendant l'attente</span>
+<span class="k">public async</span> <span class="h">Task</span>&lt;<span class="h">Client</span>&gt; ObtenirAsync(<span class="k">int</span> id)
+{
+    <span class="k">return await</span> _db.Clients.FindAsync(id);
+}</code></pre>
+
+  <p>Avec 100 threads et des requêtes bloquantes de 50 ms, tu plafonnes à ~2000 requêtes/seconde. En
+  asynchrone, les mêmes 100 threads en servent des dizaines de milliers, parce qu'ils ne font que du
+  travail utile.</p>
+
+  <div class="danger">
+    <strong>L'asynchrone n'accélère rien.</strong> Une requête reste aussi lente. Ce qui change, c'est le
+    <strong>débit</strong> : le nombre de requêtes simultanées que ton serveur encaisse. C'est une
+    question de <em>scalabilité</em>, pas de <em>latence</em>. Ne rends pas asynchrone du code purement
+    CPU — tu ajouterais de la surcharge sans aucun bénéfice.
+  </div>
+
+  <div class="php">
+    <strong>Face à PHP.</strong> En PHP-FPM, chaque requête a son propre processus. Un
+    <code>PDO::query()</code> bloquant ne gêne personne d'autre : le pool de processus absorbe la charge,
+    au prix d'une consommation mémoire par requête. En .NET, un seul processus sert tout : bloquer un
+    thread pénalise <em>toutes</em> les autres requêtes. D'où l'obligation d'être asynchrone partout dans
+    le code web.
+  </div>
+
+  <h2 id="task">Task &amp; Task&lt;T&gt;</h2>
+  <p>Une <code>Task</code> représente une opération en cours ou terminée. <code>Task&lt;T&gt;</code>
+  produit une valeur, <code>Task</code> tout court n'en produit pas (c'est le <code>void</code> de
+  l'asynchrone).</p>
+
+  <div class="table-scroll">
+  <table class="rosetta">
+    <thead><tr><th>JavaScript</th><th>C#</th></tr></thead>
+    <tbody>
+      <tr><td><code>Promise&lt;T&gt;</code></td><td><code>Task&lt;T&gt;</code></td></tr>
+      <tr><td><code>Promise&lt;void&gt;</code></td><td><code>Task</code></td></tr>
+      <tr><td><code>Promise.all([...])</code></td><td><code>Task.WhenAll(...)</code></td></tr>
+      <tr><td><code>Promise.race([...])</code></td><td><code>Task.WhenAny(...)</code></td></tr>
+      <tr><td><code>Promise.resolve(x)</code></td><td><code>Task.FromResult(x)</code></td></tr>
+      <tr><td><code>await</code></td><td><code>await</code></td></tr>
+      <tr><td><code>AbortController</code></td><td><code>CancellationTokenSource</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Une <code>Task</code> a trois états possibles : <em>en cours</em>, <em>terminée avec succès</em>
+  (elle porte un résultat), <em>fautée</em> (elle porte une exception) ou <em>annulée</em>.</p>
+
+  <h2 id="async-await">async / await</h2>
+  <p><code>await</code> dit : « suspends cette méthode ici, libère le thread, et reprends quand la tâche
+  sera terminée ».</p>
+
+  <pre><code><span class="k">public async</span> <span class="h">Task</span>&lt;<span class="k">string</span>&gt; ObtenirMeteoAsync(<span class="k">string</span> ville)
+{
+    <span class="k">using var</span> http = <span class="k">new</span> <span class="h">HttpClient</span>();
+
+    <span class="h">HttpResponseMessage</span> reponse = <span class="k">await</span> http.GetAsync(<span class="o">$"https://api.exemple/{ville}"</span>);
+    reponse.EnsureSuccessStatusCode();
+
+    <span class="k">string</span> json = <span class="k">await</span> reponse.Content.ReadAsStringAsync();
+    <span class="k">return</span> json;
+}</code></pre>
+
+  <p>Trois règles à respecter mécaniquement :</p>
+  <ol>
+    <li>Une méthode qui contient <code>await</code> doit être marquée <code>async</code>.</li>
+    <li>Elle retourne <code>Task</code>, <code>Task&lt;T&gt;</code>, ou (rarement) <code>ValueTask</code>.
+    <strong>Jamais <code>void</code></strong>, sauf gestionnaire d'événement.</li>
+    <li>Son nom se termine par <code>Async</code>, par convention universelle.</li>
+  </ol>
+
+  <p>L'asynchrone est <strong>contagieux</strong> : si <code>B</code> est async, <code>A</code> qui
+  l'appelle doit l'être aussi. Ça remonte jusqu'au point d'entrée — un contrôleur ASP.NET, ou
+  <code>Main</code> :</p>
+
+  <pre><code><span class="c">// Program.cs — Main peut être async</span>
+<span class="k">string</span> meteo = <span class="k">await</span> ObtenirMeteoAsync(<span class="o">"Paris"</span>);
+<span class="h">Console</span>.WriteLine(meteo);</code></pre>
+
+  <h2 id="vs-js">Ce qui diffère vraiment de JavaScript</h2>
+
+  <h3>1. Les Task sont « chaudes », les Promises aussi — mais pas les Task créées à la main</h3>
+  <p>Une méthode <code>async</code> démarre son travail <strong>immédiatement</strong>, dès l'appel, sans
+  attendre le <code>await</code>. C'est comme en JS.</p>
+
+  <pre><code><span class="h">Task</span>&lt;<span class="k">string</span>&gt; t1 = ObtenirMeteoAsync(<span class="o">"Paris"</span>);   <span class="c">// démarre TOUT DE SUITE</span>
+<span class="h">Task</span>&lt;<span class="k">string</span>&gt; t2 = ObtenirMeteoAsync(<span class="o">"Lyon"</span>);    <span class="c">// démarre aussi, en parallèle</span>
+
+<span class="k">string</span> paris = <span class="k">await</span> t1;                      <span class="c">// on récolte</span>
+<span class="k">string</span> lyon  = <span class="k">await</span> t2;
+
+<span class="c">// Durée totale ≈ max(t1, t2), pas t1 + t2</span></code></pre>
+
+  <p>Alors que ceci sérialise les deux appels :</p>
+
+  <pre><code><span class="k">string</span> paris = <span class="k">await</span> ObtenirMeteoAsync(<span class="o">"Paris"</span>);  <span class="c">// on attend...</span>
+<span class="k">string</span> lyon  = <span class="k">await</span> ObtenirMeteoAsync(<span class="o">"Lyon"</span>);   <span class="c">// ...puis on lance le 2e</span>
+<span class="c">// Durée totale = t1 + t2</span></code></pre>
+
+  <h3>2. Il y a de vrais threads</h3>
+  <p>C'est <strong>la</strong> différence. En JavaScript, tout ton code tourne sur un seul thread : deux
+  callbacks ne s'exécutent jamais simultanément. En .NET, après un <code>await</code>, la suite de ta
+  méthode peut reprendre sur un <em>thread différent</em>, et deux requêtes HTTP concurrentes s'exécutent
+  réellement en même temps sur deux cœurs.</p>
+
+  <pre><code><span class="h">Console</span>.WriteLine(<span class="h">Environment</span>.CurrentManagedThreadId);   <span class="c">// 1</span>
+<span class="k">await</span> <span class="h">Task</span>.Delay(<span class="n">100</span>);
+<span class="h">Console</span>.WriteLine(<span class="h">Environment</span>.CurrentManagedThreadId);   <span class="c">// 7 (par exemple)</span></code></pre>
+
+  <div class="danger">
+    <strong>Conséquence directe.</strong> Toutes les précautions de programmation concurrente
+    s'appliquent. Le <code>List&lt;T&gt;</code> que deux tâches parallèles remplissent en même temps
+    <em>sera</em> corrompu. Le <code>Dictionary</code> partagé <em>sera</em> corrompu. En JavaScript, ce
+    problème n'existe simplement pas. Souviens-toi de l'exercice 5 du thème 01.
+  </div>
+
+  <h3>3. <code>Task.Delay</code> n'est pas <code>setTimeout</code></h3>
+  <p><code>await Task.Delay(1000)</code> ne bloque aucun thread : il programme une reprise dans une
+  seconde. En revanche <code>Thread.Sleep(1000)</code> bloque le thread pour de bon. Ne jamais utiliser
+  <code>Thread.Sleep</code> dans du code asynchrone.</p>
+
+  <h2 id="parallelisme">Concurrence &amp; parallélisme</h2>
+
+  <pre><code><span class="c">// Attendre plusieurs tâches — équivalent de Promise.all</span>
+<span class="k">var</span> villes = <span class="k">new</span>[] { <span class="o">"Paris"</span>, <span class="o">"Lyon"</span>, <span class="o">"Nice"</span>, <span class="o">"Lille"</span> };
+
+<span class="h">Task</span>&lt;<span class="k">string</span>&gt;[] taches = villes.Select(ObtenirMeteoAsync).ToArray();
+<span class="k">string</span>[] resultats = <span class="k">await</span> <span class="h">Task</span>.WhenAll(taches);
+
+<span class="c">// La première qui répond — équivalent de Promise.race</span>
+<span class="h">Task</span>&lt;<span class="k">string</span>&gt; premiere = <span class="k">await</span> <span class="h">Task</span>.WhenAny(taches);
+<span class="k">string</span> valeur = <span class="k">await</span> premiere;</code></pre>
+
+  <div class="warn">
+    <strong>Le <code>.ToArray()</code> est indispensable.</strong> <code>Select</code> est paresseux
+    (thème 04). Sans matérialisation, <code>Task.WhenAll</code> énumérerait la séquence et démarrerait les
+    tâches — mais si tu énumères <code>taches</code> une seconde fois ailleurs, tu relances <em>tous</em>
+    les appels HTTP. Matérialise toujours une séquence de <code>Task</code>.
+  </div>
+
+  <p>Pour du travail <strong>CPU</strong> (pas de l'I/O), <code>Task.Run</code> décharge sur un thread du
+  pool :</p>
+
+  <pre><code><span class="c">// Calcul lourd : on ne bloque pas le thread appelant</span>
+<span class="k">long</span> resultat = <span class="k">await</span> <span class="h">Task</span>.Run(() =&gt; CalculerPrimesJusqua(<span class="n">10_000_000</span>));
+
+<span class="c">// Paralléliser une boucle CPU sur tous les cœurs</span>
+<span class="h">Parallel</span>.ForEach(fichiers, f =&gt; Compresser(f));
+
+<span class="c">// Version asynchrone avec limite de concurrence</span>
+<span class="k">await</span> <span class="h">Parallel</span>.ForEachAsync(urls,
+    <span class="k">new</span> <span class="h">ParallelOptions</span> { MaxDegreeOfParallelism = <span class="n">4</span> },
+    <span class="k">async</span> (url, ct) =&gt; <span class="k">await</span> TelechargerAsync(url, ct));</code></pre>
+
+  <div class="tip">
+    <strong>La distinction à graver.</strong> <em>I/O-bound</em> (réseau, disque, base) →
+    <code>async/await</code>, aucun thread consommé pendant l'attente. <em>CPU-bound</em> (calcul,
+    compression, image) → <code>Task.Run</code> ou <code>Parallel</code>, on veut occuper des cœurs.
+    Ne jamais faire <code>Task.Run</code> autour d'un appel réseau : tu gaspilles un thread pour attendre.
+  </div>
+
+  <h2 id="annulation">Annulation</h2>
+  <p>Le <code>CancellationToken</code> est l'équivalent typé et coopératif de <code>AbortController</code>.
+  <strong>Coopératif</strong> : rien n'est tué de force, c'est le code qui vérifie et abandonne.</p>
+
+  <pre><code><span class="k">public async</span> <span class="h">Task</span>&lt;<span class="k">string</span>&gt; TelechargerAsync(<span class="k">string</span> url, <span class="h">CancellationToken</span> ct)
+{
+    <span class="k">using var</span> http = <span class="k">new</span> <span class="h">HttpClient</span>();
+
+    <span class="c">// On propage le token à toutes les opérations asynchrones</span>
+    <span class="k">var</span> reponse = <span class="k">await</span> http.GetAsync(url, ct);
+
+    <span class="k">foreach</span> (<span class="k">var</span> ligne <span class="k">in</span> lignes)
+    {
+        ct.ThrowIfCancellationRequested();    <span class="c">// point de contrôle manuel</span>
+        Traiter(ligne);
+    }
+
+    <span class="k">return await</span> reponse.Content.ReadAsStringAsync(ct);
+}</code></pre>
+
+  <pre><code><span class="c">// Côté appelant : annuler après 5 secondes</span>
+<span class="k">using var</span> cts = <span class="k">new</span> <span class="h">CancellationTokenSource</span>(<span class="h">TimeSpan</span>.FromSeconds(<span class="n">5</span>));
+
+<span class="k">try</span>
+{
+    <span class="k">string</span> data = <span class="k">await</span> TelechargerAsync(url, cts.Token);
+}
+<span class="k">catch</span> (<span class="h">OperationCanceledException</span>)
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">"Trop long, abandonné"</span>);
+}</code></pre>
+
+  <div class="tip">
+    <strong>Règle professionnelle.</strong> Toute méthode <code>async</code> publique prend un
+    <code>CancellationToken ct = default</code> en dernier paramètre, et le propage à tous ses
+    <code>await</code>. ASP.NET Core t'en fournit un automatiquement : il est annulé quand le client
+    ferme la connexion. Sans lui, ton serveur continue de calculer une réponse que plus personne
+    n'attend.
+  </div>
+
+  <h2 id="erreurs">Gestion des erreurs</h2>
+  <p>Une exception dans une méthode async est capturée et rangée dans la <code>Task</code>. Elle est
+  relancée au moment du <code>await</code>.</p>
+
+  <pre><code><span class="k">try</span>
+{
+    <span class="k">await</span> ObtenirMeteoAsync(<span class="o">"Atlantide"</span>);
+}
+<span class="k">catch</span> (<span class="h">HttpRequestException</span> ex)
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">$"Échec réseau : {ex.Message}"</span>);
+}</code></pre>
+
+  <p>Avec <code>Task.WhenAll</code>, attention : si trois tâches échouent, <code>await</code> ne relance
+  que la <strong>première</strong> exception. Pour toutes les voir :</p>
+
+  <pre><code><span class="k">var</span> toutes = <span class="h">Task</span>.WhenAll(taches);
+<span class="k">try</span>
+{
+    <span class="k">await</span> toutes;
+}
+<span class="k">catch</span>
+{
+    <span class="c">// L'AggregateException de la Task contient TOUTES les exceptions</span>
+    <span class="k">foreach</span> (<span class="k">var</span> ex <span class="k">in</span> toutes.Exception!.InnerExceptions)
+        <span class="h">Console</span>.WriteLine(ex.Message);
+}</code></pre>
+
+  <h2 id="pieges">Les quatre pièges mortels</h2>
+
+  <h3>1. <code>async void</code></h3>
+  <pre><code><span class="k">public async void</span> Traiter()   <span class="c">// ☠️</span>
+{
+    <span class="k">await</span> QuelqueChoseAsync();
+    <span class="k">throw new</span> <span class="h">Exception</span>(<span class="o">"boom"</span>);
+}</code></pre>
+  <p>L'appelant ne peut pas <code>await</code> cette méthode, ne sait pas quand elle finit, et surtout
+  <strong>ne peut pas attraper l'exception</strong> : elle remonte sur le thread pool et
+  <strong>tue le processus</strong>. Retourne toujours <code>Task</code>.</p>
+
+  <h3>2. <code>.Result</code> et <code>.Wait()</code></h3>
+  <pre><code><span class="k">string</span> meteo = ObtenirMeteoAsync(<span class="o">"Paris"</span>).Result;   <span class="c">// ☠️ deadlock possible</span>
+tache.Wait();                                       <span class="c">// ☠️ idem</span></code></pre>
+  <p>Bloquer sur du code asynchrone provoque des interblocages dans certains contextes de
+  synchronisation, et bloque un thread dans tous les cas. La règle : <strong>async all the way</strong>.
+  Si tu es coincé dans une méthode synchrone que tu ne peux pas modifier, c'est un problème
+  d'architecture — pas un problème à contourner avec <code>.Result</code>.</p>
+
+  <h3>3. Oublier le <code>await</code></h3>
+  <pre><code><span class="k">public async</span> <span class="h">Task</span> EnregistrerAsync()
+{
+    _db.SaveChangesAsync();      <span class="c">// ⚠️ pas de await : "fire and forget"</span>
+}                                <span class="c">// la méthode retourne avant la fin de l'écriture</span></code></pre>
+  <p>Le compilateur émet un avertissement (CS4014). Écoute-le. Sans <code>await</code>, les exceptions
+  sont silencieusement perdues et l'ordre d'exécution n'est plus garanti.</p>
+
+  <h3>4. L'asynchrone dans une boucle</h3>
+  <pre><code><span class="c">// Lent : 100 appels séquentiels</span>
+<span class="k">foreach</span> (<span class="k">var</span> url <span class="k">in</span> urls)
+    resultats.Add(<span class="k">await</span> TelechargerAsync(url));
+
+<span class="c">// Rapide : 100 appels concurrents</span>
+<span class="k">var</span> taches = urls.Select(TelechargerAsync).ToArray();
+<span class="k">var</span> resultats = <span class="k">await</span> <span class="h">Task</span>.WhenAll(taches);</code></pre>
+  <p>Mais attention : 10 000 URLs en simultané noieront le serveur distant et ton pool de connexions.
+  Limite la concurrence avec <code>Parallel.ForEachAsync</code> et
+  <code>MaxDegreeOfParallelism</code>.</p>
+
+  <div class="tip">
+    <strong>À retenir.</strong> L'async sert le débit, pas la latence. <code>Task</code> ≈
+    <code>Promise</code>, mais avec de vrais threads derrière — donc de vraies races. Async de bout en
+    bout, jamais <code>.Result</code>, jamais <code>async void</code>. Propage toujours un
+    <code>CancellationToken</code>. Pour lancer N opérations en parallèle : matérialise les Task, puis
+    <code>WhenAll</code>.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Projet console. Simule les appels lents avec <code>await Task.Delay(...)</code>.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Séquentiel contre parallèle</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris <code>Task&lt;int&gt; ChargerAsync(int id)</code> qui attend 1 seconde puis retourne
+      <code>id * 10</code>. Appelle-la pour les ids 1 à 5, une fois en séquentiel, une fois en parallèle.
+      Chronomètre les deux avec <code>Stopwatch</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">using</span> <span class="h">System.Diagnostics</span>;
+
+<span class="k">async</span> <span class="h">Task</span>&lt;<span class="k">int</span>&gt; ChargerAsync(<span class="k">int</span> id)
+{
+    <span class="k">await</span> <span class="h">Task</span>.Delay(<span class="n">1000</span>);
+    <span class="k">return</span> id * <span class="n">10</span>;
+}
+
+<span class="k">int</span>[] ids = [<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>, <span class="n">4</span>, <span class="n">5</span>];
+
+<span class="c">// --- Séquentiel ---</span>
+<span class="k">var</span> chrono = <span class="h">Stopwatch</span>.StartNew();
+<span class="h">List</span>&lt;<span class="k">int</span>&gt; seq = [];
+<span class="k">foreach</span> (<span class="k">var</span> id <span class="k">in</span> ids)
+    seq.Add(<span class="k">await</span> ChargerAsync(id));
+<span class="h">Console</span>.WriteLine(<span class="o">$"Séquentiel : {chrono.ElapsedMilliseconds} ms"</span>);   <span class="c">// ~5000</span>
+
+<span class="c">// --- Parallèle ---</span>
+chrono.Restart();
+<span class="h">Task</span>&lt;<span class="k">int</span>&gt;[] taches = ids.Select(ChargerAsync).ToArray();
+<span class="k">int</span>[] par = <span class="k">await</span> <span class="h">Task</span>.WhenAll(taches);
+<span class="h">Console</span>.WriteLine(<span class="o">$"Parallèle  : {chrono.ElapsedMilliseconds} ms"</span>);   <span class="c">// ~1000</span></code></pre>
+        <p>Cinq secondes contre une. Le <code>.Select(ChargerAsync)</code> est un
+        <em>method group</em> : équivalent de <code>.Select(id =&gt; ChargerAsync(id))</code>. Le
+        <code>.ToArray()</code> démarre effectivement les cinq tâches ; sans lui, rien ne partirait avant
+        que <code>WhenAll</code> n'énumère.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Un délai d'expiration</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris une méthode <code>Task&lt;T&gt; AvecTimeoutAsync&lt;T&gt;(Task&lt;T&gt; tache, TimeSpan delai)</code>
+      qui retourne le résultat si la tâche finit à temps, et lève <code>TimeoutException</code> sinon.
+      Utilise <code>Task.WhenAny</code>. Puis compare avec la solution qui utilise un
+      <code>CancellationTokenSource</code> — laquelle est meilleure ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">async</span> <span class="h">Task</span>&lt;<span class="h">T</span>&gt; AvecTimeoutAsync&lt;<span class="h">T</span>&gt;(<span class="h">Task</span>&lt;<span class="h">T</span>&gt; tache, <span class="h">TimeSpan</span> delai)
+{
+    <span class="k">var</span> gagnante = <span class="k">await</span> <span class="h">Task</span>.WhenAny(tache, <span class="h">Task</span>.Delay(delai));
+
+    <span class="k">if</span> (gagnante != tache)
+        <span class="k">throw new</span> <span class="h">TimeoutException</span>(<span class="o">$"Dépassé après {delai.TotalSeconds}s"</span>);
+
+    <span class="k">return await</span> tache;      <span class="c">// await pour propager une éventuelle exception</span>
+}</code></pre>
+        <p>Ça marche, mais c'est <strong>mauvais</strong> : la tâche lente continue de tourner en
+        arrière-plan. La connexion HTTP reste ouverte, le thread du pool reste occupé, la requête SQL
+        continue. Tu as juste arrêté de l'attendre.</p>
+        <pre><code><span class="c">// La bonne approche : annuler réellement le travail</span>
+<span class="k">using var</span> cts = <span class="k">new</span> <span class="h">CancellationTokenSource</span>(delai);
+<span class="k">try</span>
+{
+    <span class="k">return await</span> TelechargerAsync(url, cts.Token);
+}
+<span class="k">catch</span> (<span class="h">OperationCanceledException</span>)
+{
+    <span class="k">throw new</span> <span class="h">TimeoutException</span>();
+}</code></pre>
+        <p>Le token remonte jusqu'à la socket, qui est fermée. Rien ne continue en coulisses. C'est
+        toute la logique du modèle coopératif : on ne peut pas annuler une <code>Task</code> de
+        l'extérieur, il faut que l'opération accepte un token et le respecte. D'ailleurs, .NET 8 fournit
+        directement <code>tache.WaitAsync(delai)</code> pour le cas simple.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Corrompre une liste avec du parallélisme</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Lance 1000 tâches qui ajoutent chacune un élément à la <em>même</em> <code>List&lt;int&gt;</code>.
+      Exécute plusieurs fois. Qu'observes-tu ? Corrige de deux façons différentes.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> liste = <span class="k">new</span> <span class="h">List</span>&lt;<span class="k">int</span>&gt;();
+
+<span class="k">await</span> <span class="h">Parallel</span>.ForEachAsync(<span class="h">Enumerable</span>.Range(<span class="n">0</span>, <span class="n">1000</span>),
+    <span class="k">async</span> (i, ct) =&gt; { <span class="k">await</span> <span class="h">Task</span>.Yield(); liste.Add(i); });
+
+<span class="h">Console</span>.WriteLine(liste.Count);   <span class="c">// 987, 994... rarement 1000</span>
+<span class="c">// parfois : IndexOutOfRangeException, ou des null au milieu</span></code></pre>
+        <p><code>List.Add</code> fait trois choses non atomiques : vérifier la capacité, écrire à
+        l'index <code>_size</code>, incrémenter <code>_size</code>. Deux threads peuvent écrire au même
+        index, ou déclencher deux redimensionnements concurrents du tableau interne. La liste est
+        <em>corrompue</em>, pas seulement incomplète.</p>
+        <p><strong>Solution 1 — une collection concurrente :</strong></p>
+        <pre><code><span class="k">var</span> sac = <span class="k">new</span> <span class="h">ConcurrentBag</span>&lt;<span class="k">int</span>&gt;();
+<span class="k">await</span> <span class="h">Parallel</span>.ForEachAsync(..., <span class="k">async</span> (i, ct) =&gt; { <span class="k">await</span> <span class="h">Task</span>.Yield(); sac.Add(i); });
+<span class="c">// Count == 1000, mais l'ordre n'est pas garanti</span></code></pre>
+        <p><strong>Solution 2 — ne rien partager du tout :</strong></p>
+        <pre><code><span class="k">var</span> taches = <span class="h">Enumerable</span>.Range(<span class="n">0</span>, <span class="n">1000</span>)
+    .Select(<span class="k">async</span> i =&gt; { <span class="k">await</span> <span class="h">Task</span>.Yield(); <span class="k">return</span> i; })
+    .ToArray();
+
+<span class="k">int</span>[] resultats = <span class="k">await</span> <span class="h">Task</span>.WhenAll(taches);   <span class="c">// 1000, dans l'ordre</span></code></pre>
+        <p>La seconde est nettement supérieure : chaque tâche produit sa propre valeur,
+        <code>WhenAll</code> les rassemble dans l'ordre, aucun état n'est partagé, aucune synchronisation
+        n'est nécessaire. <strong>Le meilleur verrou est celui qu'on n'a pas besoin de poser.</strong>
+        Quand tu vois du parallélisme qui mute un état commun, cherche d'abord à le reformuler en
+        transformation pure.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Limiter la concurrence</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Tu dois appeler une API 50 fois, mais elle n'accepte que 5 requêtes simultanées. Écris le code
+      avec <code>Parallel.ForEachAsync</code>. Ajoute un compteur thread-safe du nombre d'appels en cours
+      pour vérifier que le plafond est respecté.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">int</span> enCours = <span class="n">0</span>, maximumVu = <span class="n">0</span>;
+
+<span class="k">await</span> <span class="h">Parallel</span>.ForEachAsync(
+    <span class="h">Enumerable</span>.Range(<span class="n">1</span>, <span class="n">50</span>),
+    <span class="k">new</span> <span class="h">ParallelOptions</span> { MaxDegreeOfParallelism = <span class="n">5</span> },
+    <span class="k">async</span> (i, ct) =&gt;
+    {
+        <span class="k">int</span> actuel = <span class="h">Interlocked</span>.Increment(<span class="k">ref</span> enCours);
+        <span class="h">InterlockedMax</span>(<span class="k">ref</span> maximumVu, actuel);
+
+        <span class="k">await</span> <span class="h">Task</span>.Delay(<span class="n">100</span>, ct);        <span class="c">// simule l'appel API</span>
+
+        <span class="h">Interlocked</span>.Decrement(<span class="k">ref</span> enCours);
+    });
+
+<span class="h">Console</span>.WriteLine(<span class="o">$"Maximum simultané observé : {maximumVu}"</span>);   <span class="c">// 5</span>
+
+<span class="c">// Mise à jour atomique d'un maximum : boucle de compare-and-swap</span>
+<span class="k">static void</span> InterlockedMax(<span class="k">ref int</span> cible, <span class="k">int</span> valeur)
+{
+    <span class="k">int</span> initial;
+    <span class="k">do</span>
+    {
+        initial = cible;
+        <span class="k">if</span> (valeur &lt;= initial) <span class="k">return</span>;
+    }
+    <span class="k">while</span> (<span class="h">Interlocked</span>.CompareExchange(<span class="k">ref</span> cible, valeur, initial) != initial);
+}</code></pre>
+        <p>Note que <code>maximumVu = Math.Max(maximumVu, actuel)</code> serait faux : c'est une
+        lecture-modification-écriture non atomique, exactement le bug du thème 01.
+        <code>CompareExchange</code> écrit <em>seulement si</em> la valeur n'a pas changé depuis la
+        lecture ; sinon on recommence. C'est le fondement de toute la programmation sans verrou.</p>
+        <p>L'alternative classique, avant <code>Parallel.ForEachAsync</code>, était un
+        <code>SemaphoreSlim(5)</code> avec <code>await semaphore.WaitAsync()</code> — tu la croiseras
+        souvent dans du code existant.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Diagnostiquer un code cassé</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Ce service contient <strong>quatre</strong> défauts liés à l'asynchrone. Trouve-les tous, puis
+      réécris la classe.</p>
+      <pre><code><span class="k">public class</span> <span class="h">ServiceRapport</span>
+{
+    <span class="k">private readonly</span> <span class="h">HttpClient</span> _http = <span class="k">new</span>();
+    <span class="k">private readonly</span> <span class="h">List</span>&lt;<span class="k">string</span>&gt; _journal = [];
+
+    <span class="k">public async void</span> Generer(<span class="k">string</span>[] urls)
+    {
+        <span class="k">foreach</span> (<span class="k">var</span> url <span class="k">in</span> urls)
+        {
+            <span class="k">var</span> contenu = _http.GetStringAsync(url).Result;
+            _journal.Add(contenu);
+        }
+
+        Sauvegarder(_journal);
+    }
+
+    <span class="k">private async</span> <span class="h">Task</span> Sauvegarder(<span class="h">List</span>&lt;<span class="k">string</span>&gt; lignes)
+    {
+        <span class="h">File</span>.WriteAllLinesAsync(<span class="o">"rapport.txt"</span>, lignes);
+    }
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Les quatre défauts :</p>
+        <ol>
+          <li><strong><code>async void Generer</code></strong> — l'appelant ne peut ni attendre la fin, ni
+          attraper les exceptions. Une erreur réseau tue le processus.</li>
+          <li><strong><code>.Result</code></strong> — bloque le thread et risque l'interblocage. En prime,
+          la boucle sérialise les téléchargements.</li>
+          <li><strong><code>Sauvegarder(_journal)</code> appelé sans <code>await</code></strong> — la
+          méthode retourne avant que le fichier soit écrit.</li>
+          <li><strong><code>File.WriteAllLinesAsync</code> sans <code>await</code></strong> dans
+          <code>Sauvegarder</code> — même problème, et le <code>async</code> de la signature ne sert à
+          rien (le compilateur avertit : CS1998).</li>
+        </ol>
+        <p>Un cinquième, plus subtil : aucun <code>CancellationToken</code>. Et un sixième, de conception :
+        <code>new HttpClient()</code> par instance épuise les sockets — on verra <code>IHttpClientFactory</code>
+        au thème 07.</p>
+        <pre><code><span class="k">public class</span> <span class="h">ServiceRapport</span>(<span class="h">HttpClient</span> http)
+{
+    <span class="k">public async</span> <span class="h">Task</span> GenererAsync(<span class="k">string</span>[] urls, <span class="h">CancellationToken</span> ct = <span class="k">default</span>)
+    {
+        <span class="c">// Téléchargements concurrents, résultats ordonnés, aucun état partagé</span>
+        <span class="k">var</span> taches = urls.Select(u =&gt; http.GetStringAsync(u, ct)).ToArray();
+        <span class="k">string</span>[] contenus = <span class="k">await</span> <span class="h">Task</span>.WhenAll(taches);
+
+        <span class="k">await</span> SauvegarderAsync(contenus, ct);
+    }
+
+    <span class="k">private</span> <span class="h">Task</span> SauvegarderAsync(<span class="h">IEnumerable</span>&lt;<span class="k">string</span>&gt; lignes, <span class="h">CancellationToken</span> ct)
+        =&gt; <span class="h">File</span>.WriteAllLinesAsync(<span class="o">"rapport.txt"</span>, lignes, ct);
+}</code></pre>
+        <p>Remarque le dernier détail : <code>SauvegarderAsync</code> n'est <strong>pas</strong> marquée
+        <code>async</code>. Elle se contente de retourner la <code>Task</code> de
+        <code>WriteAllLinesAsync</code>. Quand une méthode ne fait que déléguer, retourner la Task
+        directement évite de générer une machine à états — c'est plus rapide et plus lisible. On ne met
+        <code>async</code> que quand on a besoin d'un <code>await</code>.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="04-collections-linq.html"><span class="dir">← Thème précédent</span><span class="lbl">04 · Collections &amp; LINQ</span></a>
+    <a class="next" href="06-aspnet-core.html"><span class="dir">Thème suivant →</span><span class="lbl">06 · ASP.NET Core : API web</span></a>
+  </div>
+
+</div>
+</body>
+</html>

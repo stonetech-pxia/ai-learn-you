@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · Mise en production — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 10 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 10</span>
+    <h1>Mise en production</h1>
+    <p class="lead">Le code marche sur ta machine. Reste à le publier, le conteneuriser, le configurer,
+    l'observer et le sécuriser. C'est là que le modèle « processus long-vivant » impose ses règles —
+    très différentes de celles d'un déploiement PHP.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#publish">Publier</a></li>
+      <li><a href="#docker">Docker</a></li>
+      <li><a href="#environnements">Environnements &amp; configuration</a></li>
+      <li><a href="#sante">Health checks</a></li>
+      <li><a href="#observabilite">Observabilité</a></li>
+      <li><a href="#securite">Sécurité</a></li>
+      <li><a href="#performance">Performance</a></li>
+      <li><a href="#checklist">Checklist de mise en production</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="publish">Publier</h2>
+  <p><code>dotnet publish</code> produit un dossier autonome, prêt à copier sur un serveur.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet publish</span> -c Release -o ./publish
+
+<span class="c"># Framework-dependent (défaut) : nécessite le runtime .NET sur la machine cible</span>
+<span class="c"># Sortie légère (~200 Ko de code + dépendances)</span></code></pre>
+
+  <pre><code><span class="c"># Self-contained : embarque le runtime, aucune installation requise</span>
+<span class="p">$</span> <span class="k">dotnet publish</span> -c Release -r linux-x64 --self-contained <span class="k">true</span>
+
+<span class="c"># Fichier unique + trimming : supprime le code inutilisé</span>
+<span class="p">$</span> <span class="k">dotnet publish</span> -c Release -r linux-x64 --self-contained <span class="k">true</span> \
+      -p:PublishSingleFile=<span class="k">true</span> -p:PublishTrimmed=<span class="k">true</span></code></pre>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Mode</th><th>Taille</th><th>Démarrage</th><th>Quand</th></tr></thead>
+    <tbody>
+      <tr><td>Framework-dependent</td><td>~5 Mo</td><td>~80 ms</td><td>Docker, serveur maîtrisé</td></tr>
+      <tr><td>Self-contained</td><td>~70 Mo</td><td>~80 ms</td><td>Machine sans runtime</td></tr>
+      <tr><td>+ Trimmed</td><td>~25 Mo</td><td>~80 ms</td><td>Distribution d'un outil</td></tr>
+      <tr><td>Native AOT</td><td>~10 Mo</td><td>~5 ms</td><td>Fonctions serverless, CLI</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p><strong>Native AOT</strong> compile directement en code machine, sans JIT ni runtime. Démarrage
+  quasi instantané et mémoire minimale — au prix de restrictions sévères : pas de réflexion dynamique,
+  pas de génération de code à l'exécution. Excellent pour une Minimal API ou une Lambda AWS ;
+  incompatible avec beaucoup de bibliothèques.</p>
+
+  <div class="warn">
+    <strong>Le trimming casse la réflexion.</strong> Il supprime le code qu'il croit inutilisé. Une
+    bibliothèque qui charge un type par son nom à l'exécution (<code>Type.GetType("MonType")</code>) verra
+    ce type disparaître. Teste <em>systématiquement</em> l'application publiée avec trimming avant de
+    l'envoyer en production — les erreurs n'apparaissent qu'à l'exécution.
+  </div>
+
+  <h2 id="docker">Docker</h2>
+  <p>Un <code>Dockerfile</code> multi-étapes : on compile dans une image lourde (SDK), on exécute dans
+  une image légère (runtime).</p>
+
+  <pre><code><span class="c"># ---- Étape 1 : build ----</span>
+<span class="k">FROM</span> mcr.microsoft.com/dotnet/sdk:9.0 <span class="k">AS</span> build
+<span class="k">WORKDIR</span> /src
+
+<span class="c"># On copie d'abord les .csproj seuls : le restore est mis en cache</span>
+<span class="c"># tant que les dépendances ne changent pas</span>
+<span class="k">COPY</span> ["src/Boutique.Api/Boutique.Api.csproj", "src/Boutique.Api/"]
+<span class="k">RUN</span> dotnet restore "src/Boutique.Api/Boutique.Api.csproj"
+
+<span class="k">COPY</span> . .
+<span class="k">RUN</span> dotnet publish "src/Boutique.Api/Boutique.Api.csproj" \
+        -c Release -o /app/publish /p:UseAppHost=false
+
+<span class="c"># ---- Étape 2 : runtime ----</span>
+<span class="k">FROM</span> mcr.microsoft.com/dotnet/aspnet:9.0-alpine <span class="k">AS</span> final
+<span class="k">WORKDIR</span> /app
+
+<span class="c"># Ne jamais tourner en root</span>
+<span class="k">RUN</span> adduser -D -u 1000 app
+<span class="k">USER</span> app
+
+<span class="k">COPY</span> --from=build /app/publish .
+
+<span class="k">ENV</span> ASPNETCORE_URLS=http://+:8080
+<span class="k">EXPOSE</span> 8080
+
+<span class="k">ENTRYPOINT</span> ["dotnet", "Boutique.Api.dll"]</code></pre>
+
+  <p>La séparation copie-des-csproj / <code>restore</code> / copie-du-reste est essentielle : Docker met
+  en cache chaque couche. Modifier une ligne de C# ne relance pas le téléchargement des paquets
+  NuGet.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">docker build</span> -t boutique-api .
+<span class="p">$</span> <span class="k">docker run</span> -p <span class="n">8080</span>:<span class="n">8080</span> \
+      -e ASPNETCORE_ENVIRONMENT=Production \
+      -e ConnectionStrings__Defaut=<span class="o">"Host=db;..."</span> \
+      boutique-api</code></pre>
+
+  <p>Alternative sans Dockerfile, depuis .NET 7 :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet publish</span> --os linux --arch x64 /t:PublishContainer</code></pre>
+
+  <div class="php">
+    <strong>Face à un déploiement PHP.</strong> Pas de <code>composer install</code> sur le serveur, pas
+    de dossier <code>public/</code> servi par Nginx, pas de FPM. Tu livres un binaire (ou une DLL) qui
+    <em>est</em> le serveur HTTP. Le rechargement de code à chaud n'existe pas : déployer, c'est
+    remplacer le processus. En contrepartie, le rollback consiste à redémarrer l'ancienne image.
+  </div>
+
+  <h2 id="environnements">Environnements &amp; configuration</h2>
+
+  <pre><code><span class="p">$</span> <span class="k">export</span> ASPNETCORE_ENVIRONMENT=Production   <span class="c"># Development | Staging | Production</span></code></pre>
+
+  <p>Cette variable pilote le fichier <code>appsettings.{Environment}.json</code> chargé, et les blocs
+  <code>app.Environment.IsDevelopment()</code>. Sa valeur par défaut est <code>Production</code> —
+  c'est un choix délibéré : oublier de la définir donne le comportement le plus sûr.</p>
+
+  <div class="danger">
+    <strong>Les trois erreurs de configuration qui tuent.</strong>
+    <ol style="margin-bottom:0">
+      <li>Laisser <code>UseDeveloperExceptionPage()</code> actif en production : tu exposes tes traces de
+      pile, tes chemins serveur, parfois ta chaîne de connexion.</li>
+      <li>Laisser Swagger/OpenAPI ouvert publiquement : c'est la carte complète de ton API pour un
+      attaquant.</li>
+      <li>Mettre un secret dans <code>appsettings.json</code>, qui est versionné.</li>
+    </ol>
+  </div>
+
+  <pre><code><span class="k">if</span> (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+<span class="k">else</span>
+{
+    app.UseExceptionHandler();
+    app.UseHsts();
+}</code></pre>
+
+  <h2 id="sante">Health checks</h2>
+  <p>Un orchestrateur (Kubernetes, ECS) a besoin de savoir si ton conteneur est vivant et prêt.</p>
+
+  <pre><code>builder.Services.AddHealthChecks()
+    .AddDbContextCheck&lt;<span class="h">BoutiqueContext</span>&gt;(<span class="o">"base"</span>, tags: [<span class="o">"pret"</span>])
+    .AddUrlGroup(<span class="k">new</span> <span class="h">Uri</span>(<span class="o">"https://api.paiement.fr/ping"</span>), <span class="o">"paiement"</span>, tags: [<span class="o">"pret"</span>]);
+
+<span class="c">// Liveness : le processus répond-il ? (aucune dépendance testée)</span>
+app.MapHealthChecks(<span class="o">"/healthz/vivant"</span>, <span class="k">new</span>() { Predicate = _ =&gt; <span class="k">false</span> });
+
+<span class="c">// Readiness : peut-il servir du trafic ? (base + dépendances OK)</span>
+app.MapHealthChecks(<span class="o">"/healthz/pret"</span>, <span class="k">new</span>() { Predicate = c =&gt; c.Tags.Contains(<span class="o">"pret"</span>) });</code></pre>
+
+  <div class="tip">
+    <strong>La distinction est cruciale.</strong> Si le check de <em>liveness</em> teste la base de
+    données, une panne de base fait redémarrer en boucle tous tes conteneurs — qui étaient parfaitement
+    sains. Liveness = « suis-je bloqué ? redémarre-moi ». Readiness = « puis-je servir ? retire-moi du
+    load balancer ». Les confondre transforme une panne partielle en panne totale.
+  </div>
+
+  <h2 id="observabilite">Observabilité</h2>
+  <p>Trois piliers : les <strong>logs</strong> (thème 07), les <strong>métriques</strong>, les
+  <strong>traces</strong>. OpenTelemetry est le standard, et .NET l'expose nativement.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet add package</span> OpenTelemetry.Extensions.Hosting
+<span class="p">$</span> <span class="k">dotnet add package</span> OpenTelemetry.Instrumentation.AspNetCore
+<span class="p">$</span> <span class="k">dotnet add package</span> OpenTelemetry.Exporter.OpenTelemetryProtocol</code></pre>
+
+  <pre><code>builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r =&gt; r.AddService(<span class="o">"boutique-api"</span>))
+    .WithMetrics(m =&gt; m
+        .AddAspNetCoreInstrumentation()
+        .AddRuntimeInstrumentation()      <span class="c">// GC, threads, mémoire</span>
+        .AddOtlpExporter())
+    .WithTracing(t =&gt; t
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddEntityFrameworkCoreInstrumentation()
+        .AddOtlpExporter());</code></pre>
+
+  <p>Tu obtiens gratuitement : la durée de chaque requête, le taux d'erreur, le temps passé en base, et
+  des traces distribuées qui suivent un appel à travers plusieurs microservices.</p>
+
+  <p>Les métriques .NET à surveiller en priorité :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Métrique</th><th>Symptôme si anormale</th></tr></thead>
+    <tbody>
+      <tr><td><code>http.server.request.duration</code> (p95, p99)</td><td>Latence : requêtes lentes</td></tr>
+      <tr><td><code>dotnet.thread_pool.queue.length</code></td><td>Famine de threads : du code bloquant</td></tr>
+      <tr><td><code>dotnet.gc.heap.total_allocated</code></td><td>Pression mémoire, GC fréquent</td></tr>
+      <tr><td><code>dotnet.gc.collections</code> (gen 2)</td><td>Pauses longues, fuite mémoire</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="warn">
+    <strong>La file du thread pool qui grandit</strong> est le signe presque certain qu'un
+    <code>.Result</code> ou un <code>.Wait()</code> traîne quelque part (thème 05). Sous charge, chaque
+    thread bloqué en attend un autre. Le pool en injecte lentement de nouveaux, la latence explose, et
+    l'application semble « figée » sans que le CPU monte.
+  </div>
+
+  <h2 id="securite">Sécurité</h2>
+
+  <h3>Le minimum vital</h3>
+  <pre><code>app.UseHttpsRedirection();
+app.UseHsts();                        <span class="c">// force HTTPS côté navigateur</span>
+
+<span class="c">// CORS : jamais AllowAnyOrigin() avec AllowCredentials()</span>
+builder.Services.AddCors(o =&gt; o.AddDefaultPolicy(p =&gt; p
+    .WithOrigins(<span class="o">"https://boutique.fr"</span>)
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
+
+<span class="c">// Limitation de débit (.NET 7+, intégrée)</span>
+builder.Services.AddRateLimiter(o =&gt;
+{
+    o.AddFixedWindowLimiter(<span class="o">"api"</span>, l =&gt;
+    {
+        l.PermitLimit = <span class="n">100</span>;
+        l.Window = <span class="h">TimeSpan</span>.FromMinutes(<span class="n">1</span>);
+    });
+});
+app.UseRateLimiter();</code></pre>
+
+  <h3>Authentification par JWT</h3>
+  <pre><code>builder.Services
+    .AddAuthentication(<span class="h">JwtBearerDefaults</span>.AuthenticationScheme)
+    .AddJwtBearer(o =&gt;
+    {
+        o.Authority = <span class="o">"https://mon-identity-provider"</span>;
+        o.TokenValidationParameters = <span class="k">new</span>()
+        {
+            ValidateIssuer = <span class="k">true</span>,
+            ValidateAudience = <span class="k">true</span>,
+            ValidateLifetime = <span class="k">true</span>,
+            ValidateIssuerSigningKey = <span class="k">true</span>
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+app.UseAuthentication();   <span class="c">// AVANT UseAuthorization</span>
+app.UseAuthorization();
+
+app.MapGet(<span class="o">"/admin"</span>, () =&gt; <span class="o">"secret"</span>).RequireAuthorization(<span class="o">"EstAdmin"</span>);</code></pre>
+
+  <div class="danger">
+    <strong>Ne code jamais ta propre authentification.</strong> Ni le hachage de mots de passe, ni la
+    signature de jetons, ni la gestion de sessions. Utilise ASP.NET Core Identity, ou un fournisseur
+    externe (Entra ID, Auth0, Keycloak). Une erreur subtile dans une comparaison de hash — une
+    comparaison non constante en temps, par exemple — suffit à tout compromettre.
+  </div>
+
+  <h3>Les réflexes anti-injection</h3>
+  <ul>
+    <li><strong>SQL</strong> : LINQ paramètre toujours. Si tu écris du SQL brut, utilise
+    <code>FromSql($"... {variable}")</code> (chaîne interpolée <em>spéciale</em>, paramétrée) et jamais
+    <code>FromSqlRaw($"... {variable}")</code> avec concaténation.</li>
+    <li><strong>Over-posting</strong> : un DTO d'entrée par cas d'usage (thème 06).</li>
+    <li><strong>Secrets</strong> : variables d'environnement ou coffre-fort. Jamais dans le code, jamais
+    dans les logs.</li>
+    <li><strong>Dépendances</strong> : <code>dotnet list package --vulnerable --include-transitive</code>
+    dans la CI.</li>
+  </ul>
+
+  <h2 id="performance">Performance</h2>
+
+  <h3>Mesure avant d'optimiser</h3>
+  <pre><code><span class="p">$</span> <span class="k">dotnet add package</span> BenchmarkDotNet</code></pre>
+
+  <pre><code>[<span class="h">MemoryDiagnoser</span>]
+<span class="k">public class</span> <span class="h">Benchmarks</span>
+{
+    [<span class="h">Benchmark</span>(Baseline = <span class="k">true</span>)]
+    <span class="k">public string</span> Concatenation() { ... }
+
+    [<span class="h">Benchmark</span>]
+    <span class="k">public string</span> AvecStringBuilder() { ... }
+}
+
+<span class="c">// dotnet run -c Release</span></code></pre>
+
+  <p>BenchmarkDotNet gère la chauffe du JIT, les itérations multiples et l'analyse statistique. Un
+  <code>Stopwatch</code> naïf te donnera des chiffres faux.</p>
+
+  <h3>Le cache en mémoire</h3>
+  <p>C'est ici que le modèle « processus long-vivant » brille : le cache est gratuit, pas besoin de
+  Redis pour commencer.</p>
+
+  <pre><code>builder.Services.AddMemoryCache();
+
+<span class="k">public class</span> <span class="h">ServiceProduit</span>(<span class="h">IMemoryCache</span> cache, <span class="h">BoutiqueContext</span> db)
+{
+    <span class="k">public</span> <span class="h">Task</span>&lt;<span class="h">List</span>&lt;<span class="h">Categorie</span>&gt;&gt; CategoriesAsync(<span class="h">CancellationToken</span> ct)
+        =&gt; cache.GetOrCreateAsync(<span class="o">"categories"</span>, <span class="k">async</span> entree =&gt;
+        {
+            entree.AbsoluteExpirationRelativeToNow = <span class="h">TimeSpan</span>.FromMinutes(<span class="n">10</span>);
+            <span class="k">return await</span> db.Categories.AsNoTracking().ToListAsync(ct);
+        })!;
+}</code></pre>
+
+  <div class="warn">
+    <strong>Un cache mémoire ne se partage pas.</strong> Avec trois instances derrière un load balancer,
+    tu as trois caches indépendants qui peuvent diverger. Pour un état partagé, il faut un cache
+    distribué (<code>IDistributedCache</code> + Redis). Et surtout : <strong>ne mets jamais en cache une
+    donnée liée à un utilisateur</strong> sans inclure son identifiant dans la clé — c'est la fuite de
+    données classique.
+  </div>
+
+  <h3>Réglages qui comptent vraiment</h3>
+  <ul>
+    <li><strong>Compilation Release</strong> — les mesures en Debug ne veulent rien dire.</li>
+    <li><strong>Response compression</strong> — <code>app.UseResponseCompression()</code> si tu n'as pas
+    de reverse proxy qui le fait.</li>
+    <li><strong>Pooling du DbContext</strong> — <code>AddDbContextPool&lt;T&gt;</code> réutilise les
+    instances, gain net sur les API à fort trafic.</li>
+    <li><strong>Server GC</strong> — activé par défaut pour ASP.NET. Sur un conteneur limité à un cœur,
+    le workstation GC consomme moins.</li>
+  </ul>
+
+  <h2 id="checklist">Checklist de mise en production</h2>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>✓</th><th>Point</th><th>Thème</th></tr></thead>
+    <tbody>
+      <tr><td>☐</td><td><code>ASPNETCORE_ENVIRONMENT=Production</code></td><td>10</td></tr>
+      <tr><td>☐</td><td>Aucun secret dans le dépôt ni dans les logs</td><td>07</td></tr>
+      <tr><td>☐</td><td>Swagger/OpenAPI désactivé ou protégé</td><td>10</td></tr>
+      <tr><td>☐</td><td><code>UseExceptionHandler</code>, pas de trace de pile exposée</td><td>06</td></tr>
+      <tr><td>☐</td><td>Options validées avec <code>ValidateOnStart()</code></td><td>07</td></tr>
+      <tr><td>☐</td><td>Migrations appliquées par script, pas au démarrage</td><td>08</td></tr>
+      <tr><td>☐</td><td><code>AsNoTracking()</code> sur les lectures, pas de N+1</td><td>08</td></tr>
+      <tr><td>☐</td><td>Async de bout en bout, aucun <code>.Result</code></td><td>05</td></tr>
+      <tr><td>☐</td><td><code>CancellationToken</code> propagé jusqu'à la base</td><td>05</td></tr>
+      <tr><td>☐</td><td><code>IHttpClientFactory</code>, pas de <code>new HttpClient()</code></td><td>07</td></tr>
+      <tr><td>☐</td><td>Aucun état statique mutable non protégé</td><td>01</td></tr>
+      <tr><td>☐</td><td>Health checks liveness ≠ readiness</td><td>10</td></tr>
+      <tr><td>☐</td><td>Logs structurés, sans donnée personnelle</td><td>07</td></tr>
+      <tr><td>☐</td><td>Conteneur non-root, image runtime (pas SDK)</td><td>10</td></tr>
+      <tr><td>☐</td><td>HTTPS, HSTS, CORS restreint, rate limiting</td><td>10</td></tr>
+      <tr><td>☐</td><td><code>dotnet list package --vulnerable</code> en CI</td><td>10</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Publie en Release, conteneurise en multi-étapes et en non-root.
+    Configuration par variables d'environnement, secrets dans un coffre. Distingue liveness et readiness.
+    Instrumente avec OpenTelemetry dès le premier jour. Et mesure avant d'optimiser — l'intuition sur les
+    performances est presque toujours fausse.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Publier et exécuter sans SDK</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Publie une API en mode Release. Compare la taille du dossier avec et sans
+      <code>--self-contained</code>. Exécute la version framework-dependent avec <code>dotnet</code>, et
+      la version self-contained directement.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">dotnet publish</span> -c Release -o ./pub-fd
+<span class="p">$</span> <span class="k">du</span> -sh pub-fd
+<span class="o">1.2M    pub-fd</span>
+
+<span class="p">$</span> <span class="k">dotnet publish</span> -c Release -r linux-x64 --self-contained <span class="k">true</span> -o ./pub-sc
+<span class="p">$</span> <span class="k">du</span> -sh pub-sc
+<span class="o">73M     pub-sc</span>
+
+<span class="p">$</span> <span class="k">dotnet</span> pub-fd/Boutique.Api.dll      <span class="c"># nécessite le runtime</span>
+<span class="p">$</span> ./pub-sc/Boutique.Api               <span class="c"># binaire autonome</span></code></pre>
+        <p>Les 72 Mo de différence, c'est le runtime .NET complet embarqué : le CLR, le GC, le JIT et la
+        bibliothèque standard. La version framework-dependent les emprunte au système.</p>
+        <p>En Docker, on choisit presque toujours framework-dependent : l'image de base
+        <code>aspnet:9.0</code> contient déjà le runtime, et elle est partagée entre tous tes conteneurs
+        par le cache de couches Docker.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Dockerfile optimisé</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris un Dockerfile multi-étapes. Vérifie que modifier une ligne de <code>Program.cs</code> ne
+      relance <em>pas</em> le <code>dotnet restore</code>. Vérifie que le conteneur ne tourne pas en
+      root. Mesure la taille finale de l'image.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">FROM</span> mcr.microsoft.com/dotnet/sdk:9.0 <span class="k">AS</span> build
+<span class="k">WORKDIR</span> /src
+
+<span class="c"># Couche 1 : les .csproj seuls</span>
+<span class="k">COPY</span> ["Boutique.Api.csproj", "./"]
+<span class="k">RUN</span> dotnet restore
+
+<span class="c"># Couche 2 : le code source</span>
+<span class="k">COPY</span> . .
+<span class="k">RUN</span> dotnet publish -c Release -o /app --no-restore /p:UseAppHost=false
+
+<span class="k">FROM</span> mcr.microsoft.com/dotnet/aspnet:9.0-alpine
+<span class="k">WORKDIR</span> /app
+<span class="k">RUN</span> adduser -D -u 1000 app
+<span class="k">USER</span> app
+<span class="k">COPY</span> --from=build /app .
+<span class="k">ENV</span> ASPNETCORE_URLS=http://+:8080
+<span class="k">EXPOSE</span> 8080
+<span class="k">ENTRYPOINT</span> ["dotnet", "Boutique.Api.dll"]</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">docker build</span> -t api .
+<span class="p">$</span> <span class="k">echo</span> <span class="o">"// ligne"</span> &gt;&gt; Program.cs
+<span class="p">$</span> <span class="k">docker build</span> -t api .
+<span class="o">=> CACHED [build 4/6] RUN dotnet restore</span>       <span class="c"># ← le cache a tenu</span>
+<span class="o">=> [build 5/6] COPY . .</span>
+
+<span class="p">$</span> <span class="k">docker run</span> --rm api id
+<span class="o">uid=1000(app) gid=1000(app)</span>                     <span class="c"># pas root</span>
+
+<span class="p">$</span> <span class="k">docker images</span> api
+<span class="o">api   latest   112MB</span>                             <span class="c"># alpine + runtime + app</span></code></pre>
+        <p>Le <code>--no-restore</code> au publish évite un second restore inutile. L'image Alpine fait
+        gagner ~100 Mo sur l'image Debian par défaut.</p>
+        <p>Le non-root n'est pas cosmétique : si un attaquant obtient l'exécution de code dans ton
+        conteneur, être root lui donne beaucoup plus de latitude pour s'en échapper. La plupart des
+        clusters Kubernetes refusent purement et simplement les conteneurs root
+        (<code>runAsNonRoot: true</code>).</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Health checks bien séparés</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Expose <code>/healthz/vivant</code> (aucune dépendance) et <code>/healthz/pret</code> (teste la
+      base). Simule une panne de base et vérifie que <code>vivant</code> reste 200 pendant que
+      <code>pret</code> passe à 503. Explique pourquoi c'est le comportement souhaité.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>builder.Services.AddHealthChecks()
+    .AddCheck(<span class="o">"self"</span>, () =&gt; <span class="h">HealthCheckResult</span>.Healthy(), tags: [<span class="o">"vivant"</span>])
+    .AddDbContextCheck&lt;<span class="h">BoutiqueContext</span>&gt;(<span class="o">"base"</span>, tags: [<span class="o">"pret"</span>]);
+
+app.MapHealthChecks(<span class="o">"/healthz/vivant"</span>, <span class="k">new</span> <span class="h">HealthCheckOptions</span>
+{
+    Predicate = c =&gt; c.Tags.Contains(<span class="o">"vivant"</span>)
+});
+
+app.MapHealthChecks(<span class="o">"/healthz/pret"</span>, <span class="k">new</span> <span class="h">HealthCheckOptions</span>
+{
+    Predicate = c =&gt; c.Tags.Contains(<span class="o">"pret"</span>)
+});</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">docker stop</span> ma-base
+
+<span class="p">$</span> <span class="k">curl</span> -i localhost:8080/healthz/vivant
+<span class="o">HTTP/1.1 200 OK</span>
+<span class="o">Healthy</span>
+
+<span class="p">$</span> <span class="k">curl</span> -i localhost:8080/healthz/pret
+<span class="o">HTTP/1.1 503 Service Unavailable</span>
+<span class="o">Unhealthy</span></code></pre>
+        <pre><code><span class="c"># kubernetes</span>
+livenessProbe:  { httpGet: { path: /healthz/vivant } }
+readinessProbe: { httpGet: { path: /healthz/pret } }</code></pre>
+        <p>Voilà le scénario que cette séparation évite. La base tombe pendant deux minutes. Si la sonde
+        de <em>liveness</em> testait la base, Kubernetes conclurait que <strong>tous</strong> tes pods
+        sont défaillants et les redémarrerait tous en même temps. Au retour de la base, tu subirais une
+        tempête de démarrages à froid : caches vides, JIT non chauffé, pool de connexions à reconstruire.
+        Tu aurais transformé une panne de deux minutes en indisponibilité de dix.</p>
+        <p>Avec la séparation, les pods restent vivants, sont simplement retirés du load balancer, et
+        reprennent le trafic instantanément dès que <code>pret</code> repasse au vert. Aucun
+        redémarrage.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Diagnostiquer une famine de threads</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris un endpoint qui appelle une méthode asynchrone avec <code>.Result</code>. Charge-le avec
+      50 requêtes simultanées et observe la latence. Corrige, puis recompare. Comment aurais-tu
+      diagnostiqué ça en production, sans voir le code ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// Le coupable</span>
+app.MapGet(<span class="o">"/lent"</span>, () =&gt;
+{
+    <span class="h">Thread</span>.Sleep(<span class="n">500</span>);            <span class="c">// ou : QuelqueChoseAsync().Result</span>
+    <span class="k">return</span> <span class="o">"ok"</span>;
+});
+
+<span class="c">// La version correcte</span>
+app.MapGet(<span class="o">"/rapide"</span>, <span class="k">async</span> () =&gt;
+{
+    <span class="k">await</span> <span class="h">Task</span>.Delay(<span class="n">500</span>);
+    <span class="k">return</span> <span class="o">"ok"</span>;
+});</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">dotnet tool install</span> -g bombardier   <span class="c"># ou : hey, wrk, k6</span>
+<span class="p">$</span> <span class="k">bombardier</span> -c <span class="n">50</span> -n <span class="n">200</span> http://localhost:5000/lent
+<span class="o">Latency  avg  4.2s   max  11.8s</span>            <span class="c"># catastrophique</span>
+
+<span class="p">$</span> <span class="k">bombardier</span> -c <span class="n">50</span> -n <span class="n">200</span> http://localhost:5000/rapide
+<span class="o">Latency  avg  510ms  max  620ms</span>            <span class="c"># quasi optimal</span></code></pre>
+        <p>Le mécanisme : le pool de threads démarre avec environ autant de threads que de cœurs. Les 50
+        requêtes en bloquent immédiatement autant. Le pool détecte la saturation et injecte de nouveaux
+        threads, mais <strong>lentement</strong> — environ un ou deux par seconde, délibérément, pour ne
+        pas s'emballer. Pendant ce temps les requêtes s'empilent dans la file. La latence explose alors
+        que le CPU reste proche de zéro : c'est la signature caractéristique.</p>
+        <p><strong>Le diagnostic en production, sans le code :</strong></p>
+        <pre><code><span class="c"># 1. Les compteurs en direct</span>
+<span class="p">$</span> <span class="k">dotnet-counters</span> monitor -p &lt;pid&gt; --counters System.Runtime
+<span class="o">ThreadPool Queue Length      847</span>      <span class="c">← s'accumule</span>
+<span class="o">ThreadPool Thread Count       61</span>      <span class="c">← grimpe lentement</span>
+<span class="o">CPU Usage (%)                  3</span>      <span class="c">← quasi nul !</span>
+
+<span class="c"># 2. Où sont bloqués les threads ?</span>
+<span class="p">$</span> <span class="k">dotnet-dump</span> collect -p &lt;pid&gt;
+<span class="p">$</span> <span class="k">dotnet-dump</span> analyze core_xxx
+<span class="o">&gt; clrthreads</span>                          <span class="c"># 60 threads, tous en attente</span>
+<span class="o">&gt; parallelstacks</span>                     <span class="c"># montre la pile commune → le .Result</span></code></pre>
+        <p>File d'attente qui grandit + CPU au plancher + nombre de threads qui monte doucement : la
+        triade signe toujours du blocage synchrone sur du code asynchrone. Le dump mémoire montre ensuite
+        la pile exacte, partagée par des dizaines de threads. C'est précisément le piège n°2 du thème 05,
+        vu depuis la production.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Audit complet d'une API</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Ce <code>Program.cs</code> contient <strong>huit</strong> problèmes de production. Trouve-les
+      tous, en t'aidant de la checklist. Puis réécris-le.</p>
+      <pre><code><span class="k">var</span> builder = <span class="h">WebApplication</span>.CreateBuilder(args);
+
+builder.Services.AddDbContext&lt;<span class="h">AppDb</span>&gt;(o =&gt;
+    o.UseNpgsql(<span class="o">"Host=prod-db;Password=Sup3rS3cret!"</span>));
+builder.Services.AddSingleton&lt;<span class="h">ServiceCache</span>&gt;();   <span class="c">// ServiceCache(AppDb db)</span>
+builder.Services.AddOpenApi();
+
+<span class="k">var</span> app = builder.Build();
+
+app.UseDeveloperExceptionPage();
+app.MapOpenApi();
+app.UseCors(p =&gt; p.AllowAnyOrigin().AllowAnyHeader());
+
+app.Database.Migrate();
+
+app.MapGet(<span class="o">"/produits"</span>, (<span class="h">AppDb</span> db) =&gt; db.Produits.ToList());
+
+app.MapPost(<span class="o">"/produits"</span>, (<span class="h">Produit</span> p, <span class="h">AppDb</span> db) =&gt;
+{
+    db.Produits.Add(p);
+    db.SaveChangesAsync().Wait();
+    <span class="k">return</span> p;
+});
+
+app.Run();</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <ol>
+          <li><strong>Secret en dur.</strong> Le mot de passe est dans le code, donc dans Git, donc dans
+          l'historique pour toujours. → <code>GetConnectionString()</code> + variable d'environnement.</li>
+          <li><strong>Dépendance captive.</strong> <code>ServiceCache</code> est Singleton et dépend d'un
+          <code>AppDb</code> Scoped (thème 07). L'application refusera de démarrer en Development ; en
+          Production elle démarrera et fuira.</li>
+          <li><strong><code>UseDeveloperExceptionPage()</code> inconditionnel.</strong> Traces de pile,
+          chemins serveur et variables locales exposés à quiconque provoque une erreur.</li>
+          <li><strong>OpenAPI exposé publiquement.</strong> La documentation complète de l'API, offerte à
+          un attaquant.</li>
+          <li><strong>CORS permissif.</strong> <code>AllowAnyOrigin()</code> autorise n'importe quel site
+          à appeler ton API depuis le navigateur d'un utilisateur.</li>
+          <li><strong><code>Migrate()</code> au démarrage.</strong> Course entre instances au déploiement,
+          et l'application a besoin des droits DDL en permanence (thème 08).</li>
+          <li><strong><code>ToList()</code> synchrone et non paginé.</strong> Bloque un thread, charge la
+          table entière, et retourne les entités brutes (donc tous les champs, y compris internes).</li>
+          <li><strong><code>.Wait()</code> sur du code asynchrone.</strong> Famine de threads garantie
+          sous charge (exercice 4). Et lier directement l'entité <code>Produit</code> depuis le corps JSON
+          ouvre l'over-posting.</li>
+        </ol>
+        <p>Bonus : aucun <code>CancellationToken</code>, aucun health check, aucun rate limiting, aucun
+        HTTPS.</p>
+        <pre><code><span class="k">var</span> builder = <span class="h">WebApplication</span>.CreateBuilder(args);
+
+builder.Services.AddDbContextPool&lt;<span class="h">AppDb</span>&gt;(o =&gt;
+    o.UseNpgsql(builder.Configuration.GetConnectionString(<span class="o">"Defaut"</span>)));
+
+builder.Services.AddScoped&lt;<span class="h">ServiceCache</span>&gt;();       <span class="c">// aligné sur AppDb</span>
+builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks().AddDbContextCheck&lt;<span class="h">AppDb</span>&gt;(tags: [<span class="o">"pret"</span>]);
+builder.Services.AddCors(o =&gt; o.AddDefaultPolicy(p =&gt; p
+    .WithOrigins(builder.Configuration[<span class="o">"Cors:Origines"</span>]!.Split(<span class="o">','</span>))
+    .AllowAnyHeader().AllowAnyMethod()));
+
+<span class="k">var</span> app = builder.Build();
+
+<span class="k">if</span> (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+<span class="k">else</span>
+{
+    app.UseExceptionHandler();
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+app.UseCors();
+
+app.MapHealthChecks(<span class="o">"/healthz/vivant"</span>, <span class="k">new</span>() { Predicate = _ =&gt; <span class="k">false</span> });
+app.MapHealthChecks(<span class="o">"/healthz/pret"</span>, <span class="k">new</span>() { Predicate = c =&gt; c.Tags.Contains(<span class="o">"pret"</span>) });
+
+app.MapGet(<span class="o">"/produits"</span>, <span class="k">async</span> (<span class="h">AppDb</span> db, <span class="h">CancellationToken</span> ct,
+                          <span class="k">int</span> page = <span class="n">1</span>, <span class="k">int</span> taille = <span class="n">20</span>) =&gt;
+    <span class="k">await</span> db.Produits
+        .AsNoTracking()
+        .OrderBy(p =&gt; p.Id)
+        .Skip((page - <span class="n">1</span>) * <span class="h">Math</span>.Clamp(taille, <span class="n">1</span>, <span class="n">100</span>))
+        .Take(<span class="h">Math</span>.Clamp(taille, <span class="n">1</span>, <span class="n">100</span>))
+        .Select(p =&gt; <span class="k">new</span> <span class="h">ProduitDto</span>(p.Id, p.Nom, p.Prix))    <span class="c">// projection</span>
+        .ToListAsync(ct));
+
+app.MapPost(<span class="o">"/produits"</span>, <span class="k">async</span> (<span class="h">CreerProduit</span> dto, <span class="h">AppDb</span> db, <span class="h">CancellationToken</span> ct) =&gt;
+{
+    <span class="k">var</span> p = <span class="k">new</span> <span class="h">Produit</span> { Nom = dto.Nom, Prix = dto.Prix };   <span class="c">// DTO ≠ entité</span>
+    db.Produits.Add(p);
+    <span class="k">await</span> db.SaveChangesAsync(ct);
+    <span class="k">return</span> <span class="h">Results</span>.Created(<span class="o">$"/produits/{p.Id}"</span>, <span class="k">new</span> <span class="h">ProduitDto</span>(p.Id, p.Nom, p.Prix));
+});
+
+app.Run();</code></pre>
+        <p>Chaque correction renvoie à un thème précédent, et c'est le but de cet exercice final. Aucun de
+        ces huit problèmes n'est exotique : ce sont exactement ceux qu'on trouve dans une première API
+        .NET écrite par quelqu'un venu du web. Ils passent tous les tests, fonctionnent parfaitement en
+        local, et se manifestent uniquement sous charge réelle ou face à un attaquant.</p>
+        <p>Si tu as trouvé six d'entre eux sans regarder la checklist, tu as intégré l'essentiel de ce
+        tutoriel.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <h2>La suite</h2>
+  <p>Tu as maintenant les fondations pour travailler professionnellement en .NET. Les directions
+  naturelles à partir d'ici :</p>
+  <ul>
+    <li><strong>Architecture</strong> — Clean Architecture, Vertical Slices, CQRS avec MediatR. Structurer
+    une application qui dépasse quelques milliers de lignes.</li>
+    <li><strong>Messagerie</strong> — MassTransit, Rebus, ou les files natives d'Azure/AWS pour découpler
+    les services.</li>
+    <li><strong>Temps réel</strong> — SignalR, l'équivalent de Socket.IO, intégré à ASP.NET Core.</li>
+    <li><strong>gRPC</strong> — pour la communication entre services, plus rapide que REST.</li>
+    <li><strong>Blazor</strong> — écrire le front en C#, si l'idée te tente après JavaScript.</li>
+    <li><strong>Aspire</strong> — l'outillage moderne pour orchestrer une application distribuée en local.</li>
+  </ul>
+
+  <div class="note">
+    <strong>Le meilleur conseil.</strong> Construis quelque chose de réel. Une API qui expose une base de
+    données, testée et conteneurisée : tu y rencontreras naturellement les vingt pièges de ce tutoriel, et
+    c'est en les rencontrant pour de vrai qu'ils s'ancrent.
+  </div>
+
+  <div class="pager">
+    <a href="09-tests.html"><span class="dir">← Thème précédent</span><span class="lbl">09 · Tests automatisés</span></a>
+    <a class="next" href="index.html"><span class="dir">Terminé →</span><span class="lbl">Retour au sommaire</span></a>
+  </div>
+
+</div>
+</body>
+</html>

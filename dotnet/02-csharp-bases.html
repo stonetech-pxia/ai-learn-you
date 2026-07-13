@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · C# : syntaxe, types &amp; compilation — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 02 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 02</span>
+    <h1>C# : syntaxe, types &amp; compilation</h1>
+    <p class="lead">La syntaxe de C# te sera immédiatement familière — accolades, points-virgules,
+    <code>if</code>, <code>for</code>. Le vrai apprentissage est ailleurs : dans le système de types.
+    C'est lui qui va attraper tes bugs avant l'exécution.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#typage">Le typage statique en pratique</a></li>
+      <li><a href="#valeur-reference">Types valeur vs types référence</a></li>
+      <li><a href="#nullable">La nullabilité, la vraie révolution</a></li>
+      <li><a href="#chaines">Chaînes de caractères</a></li>
+      <li><a href="#controle">Structures de contrôle</a></li>
+      <li><a href="#pattern">Pattern matching</a></li>
+      <li><a href="#records">Records &amp; immuabilité</a></li>
+      <li><a href="#conversions">Conversions et parsing</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="typage">Le typage statique en pratique</h2>
+  <p>Chaque variable a un type, connu à la compilation, et il ne change jamais. Le compilateur refuse
+  tout ce qui n'a pas de sens.</p>
+
+  <pre><code><span class="k">int</span> age = <span class="n">32</span>;
+<span class="k">string</span> nom = <span class="o">"Alice"</span>;
+<span class="k">bool</span> actif = <span class="k">true</span>;
+<span class="k">double</span> prix = <span class="n">19.99</span>;
+
+age = <span class="o">"trente"</span>;      <span class="c">// ERREUR de compilation. Le code ne compile pas.</span>
+<span class="k">int</span> x = nom.Length;  <span class="c">// OK : Length est un int</span></code></pre>
+
+  <p>Le mot-clé <strong><code>var</code></strong> ne signifie <em>pas</em> « dynamique ». Il demande au
+  compilateur de <strong>déduire</strong> le type à partir de la droite. La variable reste fortement
+  typée :</p>
+
+  <pre><code><span class="k">var</span> age = <span class="n">32</span>;              <span class="c">// age est un int, déduit</span>
+<span class="k">var</span> nom = <span class="o">"Alice"</span>;         <span class="c">// nom est un string</span>
+age = <span class="o">"trente"</span>;             <span class="c">// ERREUR, exactement comme avant</span>
+
+<span class="k">var</span> y;                    <span class="c">// ERREUR : rien à déduire</span></code></pre>
+
+  <div class="php">
+    <strong>Attention au faux ami.</strong> <code>var</code> en C# n'a <em>rien</em> à voir avec
+    <code>var</code> en JavaScript. Le plus proche équivalent mental est <code>const</code> de TypeScript
+    avec inférence : le type est fixé, seule l'écriture est allégée. On utilise <code>var</code> quand le
+    type est évident à la lecture (<code>var liste = new List&lt;string&gt;();</code>) et le type explicite
+    sinon.
+  </div>
+
+  <p>Le vrai type dynamique existe (<code>dynamic</code>) mais son usage est rare et souvent un signal
+  d'alarme. Ignore-le pour l'instant.</p>
+
+  <h3>Les types de base</h3>
+  <div class="table-scroll">
+  <table class="rosetta">
+    <thead><tr><th>C#</th><th>Taille / plage</th><th>Équivalent PHP/JS</th></tr></thead>
+    <tbody>
+      <tr><td><code>int</code></td><td>32 bits signé, ±2,1 milliards</td><td><code>int</code> / <code>number</code></td></tr>
+      <tr><td><code>long</code></td><td>64 bits signé</td><td><code>int</code> 64 bits / <code>BigInt</code></td></tr>
+      <tr><td><code>double</code></td><td>flottant 64 bits (IEEE 754)</td><td><code>float</code> / <code>number</code></td></tr>
+      <tr><td><code>decimal</code></td><td>128 bits, base 10, exact</td><td><em>aucun</em> — voir ci-dessous</td></tr>
+      <tr><td><code>bool</code></td><td><code>true</code> / <code>false</code></td><td><code>bool</code> / <code>boolean</code></td></tr>
+      <tr><td><code>char</code></td><td>un caractère UTF-16</td><td><em>aucun</em></td></tr>
+      <tr><td><code>string</code></td><td>chaîne immuable</td><td><code>string</code></td></tr>
+      <tr><td><code>DateTime</code>, <code>DateOnly</code></td><td>date et heure</td><td><code>DateTime</code> / <code>Date</code></td></tr>
+      <tr><td><code>Guid</code></td><td>identifiant 128 bits</td><td><code>uuid</code> (librairie)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="danger">
+    <strong><code>decimal</code> pour l'argent. Toujours.</strong> <code>double</code> est binaire :
+    <code>0.1 + 0.2 != 0.3</code>, exactement comme en JavaScript. <code>decimal</code> est décimal et
+    exact jusqu'à 28 chiffres significatifs. Un prix, un solde, un taux de TVA : <code>decimal</code>.
+    Une mesure physique, une moyenne, un calcul scientifique : <code>double</code>. Le littéral s'écrit
+    <code>19.99m</code>.
+  </div>
+
+  <pre><code><span class="h">Console</span>.WriteLine(<span class="n">0.1</span> + <span class="n">0.2</span> == <span class="n">0.3</span>);        <span class="c">// False   (double)</span>
+<span class="h">Console</span>.WriteLine(<span class="n">0.1m</span> + <span class="n">0.2m</span> == <span class="n">0.3m</span>);     <span class="c">// True    (decimal)</span></code></pre>
+
+  <h2 id="valeur-reference">Types valeur vs types référence</h2>
+  <p>C'est <strong>la</strong> distinction fondamentale de C#, celle qui n'a pas d'équivalent net en PHP
+  ou en JS. Elle détermine ce qui se passe lors d'une affectation ou d'un passage de paramètre.</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th></th><th>Types valeur</th><th>Types référence</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Qui</strong></td><td><code>int</code>, <code>double</code>, <code>bool</code>, <code>char</code>, <code>decimal</code>, <code>DateTime</code>, tous les <code>struct</code>, tous les <code>enum</code></td><td><code>string</code>, tableaux, <code>class</code>, <code>record</code>, <code>interface</code>, délégués</td></tr>
+      <tr><td><strong>Affectation</strong></td><td>copie la <em>valeur</em></td><td>copie la <em>référence</em></td></tr>
+      <tr><td><strong>Vaut null ?</strong></td><td>non (sauf <code>int?</code>)</td><td>oui</td></tr>
+      <tr><td><strong>Stocké</strong></td><td>souvent sur la pile</td><td>sur le tas (GC)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c">// --- Type valeur : copie indépendante ---</span>
+<span class="k">int</span> a = <span class="n">10</span>;
+<span class="k">int</span> b = a;       <span class="c">// b reçoit une COPIE de la valeur</span>
+b = <span class="n">99</span>;
+<span class="h">Console</span>.WriteLine(a);   <span class="c">// 10 — a est intact</span>
+
+<span class="c">// --- Type référence : deux noms, un seul objet ---</span>
+<span class="k">var</span> l1 = <span class="k">new</span> <span class="h">List</span>&lt;<span class="k">int</span>&gt; { <span class="n">1</span>, <span class="n">2</span> };
+<span class="k">var</span> l2 = l1;    <span class="c">// l2 pointe vers LE MÊME objet</span>
+l2.Add(<span class="n">3</span>);
+<span class="h">Console</span>.WriteLine(l1.Count);  <span class="c">// 3 — l1 a changé aussi !</span></code></pre>
+
+  <div class="php">
+    <strong>Face à PHP.</strong> Le comportement des <em>objets</em> PHP est celui des types référence
+    C# : <code>$b = $a</code> partage l'objet. En revanche, les <em>tableaux</em> PHP sont copiés à
+    l'affectation (copy-on-write) — un comportement de type valeur. En C#, un tableau et une
+    <code>List</code> sont des types référence : pas de copie implicite. Si tu veux une copie,
+    demande-la : <code>var l2 = new List&lt;int&gt;(l1);</code>
+  </div>
+
+  <div class="php">
+    <strong>Face à JavaScript.</strong> Les primitives JS (number, string, boolean) se comportent comme
+    des types valeur, les objets et tableaux comme des types référence. L'intuition transfère bien. La
+    nouveauté C# est que <em>tu peux définir tes propres types valeur</em> avec <code>struct</code>.
+  </div>
+
+  <p>Cas particulier : <strong><code>string</code> est un type référence, mais immuable</strong>. Toute
+  « modification » crée une nouvelle chaîne. Le résultat est qu'il se comporte comme un type valeur au
+  quotidien, y compris pour <code>==</code> qui compare le contenu.</p>
+
+  <h2 id="nullable">La nullabilité : la fonctionnalité qui change tout</h2>
+  <p>Quand <code>&lt;Nullable&gt;enable&lt;/Nullable&gt;</code> est actif dans le <code>.csproj</code>
+  (fais-le toujours), le compilateur suit la nullabilité de chaque référence :</p>
+
+  <pre><code><span class="k">string</span> nom = <span class="k">null</span>;      <span class="c">// AVERTISSEMENT : string ne peut pas être null</span>
+<span class="k">string</span>? nom = <span class="k">null</span>;     <span class="c">// OK : le ? déclare "peut être null"</span>
+
+<span class="k">void</span> Afficher(<span class="k">string</span>? texte)
+{
+    <span class="h">Console</span>.WriteLine(texte.Length);   <span class="c">// AVERTISSEMENT : texte peut être null</span>
+
+    <span class="k">if</span> (texte is <span class="k">null</span>) <span class="k">return</span>;
+    <span class="h">Console</span>.WriteLine(texte.Length);   <span class="c">// OK : le compilateur sait que ce n'est plus null</span>
+}</code></pre>
+
+  <p>Le compilateur fait de l'<strong>analyse de flux</strong>. Après un <code>if (x is null) return;</code>
+  il <em>sait</em> que <code>x</code> n'est pas null dans le reste de la méthode. C'est ce qui fait
+  disparaître les <code>NullReferenceException</code>.</p>
+
+  <p>Les opérateurs de commodité, très proches de ce que tu connais :</p>
+
+  <pre><code><span class="k">string</span>? nom = ObtenirNom();
+
+<span class="k">int</span>? longueur = nom?.Length;              <span class="c">// null-conditional : null si nom est null</span>
+<span class="k">string</span> affiche  = nom ?? <span class="o">"Anonyme"</span>;        <span class="c">// null-coalescing (?? en JS, ?? en PHP)</span>
+nom ??= <span class="o">"Défaut"</span>;                          <span class="c">// assignation si null</span>
+
+<span class="k">int</span> len = nom!.Length;                    <span class="c">// null-forgiving : "fais-moi confiance"</span></code></pre>
+
+  <div class="warn">
+    <strong>L'opérateur <code>!</code> est une promesse, pas une vérification.</strong>
+    <code>nom!.Length</code> fait taire l'avertissement sans rien garantir. Si <code>nom</code> est null
+    à l'exécution, tu obtiens une <code>NullReferenceException</code>. Ne l'utilise que quand tu as une
+    certitude que le compilateur ne peut pas déduire — et commente pourquoi.
+  </div>
+
+  <p>Pour les types <em>valeur</em>, le <code>?</code> crée un <code>Nullable&lt;T&gt;</code>, une
+  structure qui encapsule « valeur ou rien » :</p>
+
+  <pre><code><span class="k">int</span>? quantite = <span class="k">null</span>;
+
+<span class="k">if</span> (quantite.HasValue)
+    <span class="h">Console</span>.WriteLine(quantite.Value);
+
+<span class="k">int</span> sûr = quantite ?? <span class="n">0</span>;              <span class="c">// 0 si null</span></code></pre>
+
+  <div class="danger">
+    <strong>La nullabilité n'existe qu'à la compilation.</strong> C'est une analyse statique, pas une
+    barrière à l'exécution. Une donnée venant de JSON, d'une base ou de la réflexion peut être null même
+    dans un <code>string</code> non-nullable. Aux frontières de ton application (API, base de données),
+    valide explicitement.
+  </div>
+
+  <h2 id="chaines">Chaînes de caractères</h2>
+
+  <pre><code><span class="k">string</span> nom = <span class="o">"Alice"</span>;
+<span class="k">int</span> age = <span class="n">32</span>;
+
+<span class="c">// Interpolation — équivalent des template literals JS</span>
+<span class="k">string</span> s1 = <span class="o">$"{nom} a {age} ans"</span>;
+<span class="k">string</span> s2 = <span class="o">$"Prix : {19.99m:C}"</span>;            <span class="c">// formatage monétaire</span>
+<span class="k">string</span> s3 = <span class="o">$"Ratio : {0.8567:P1}"</span>;           <span class="c">// "85,7 %"</span>
+
+<span class="c">// Verbatim : pas d'échappement (utile pour les chemins Windows)</span>
+<span class="k">string</span> chemin = <span class="o">@"C:\Users\alice\projets"</span>;
+
+<span class="c">// Raw string literal (C# 11+) : idéal pour du JSON ou du SQL</span>
+<span class="k">string</span> json = <span class="o">"""</span>
+<span class="o">    { "nom": "Alice", "actif": true }</span>
+<span class="o">    """</span>;</code></pre>
+
+  <p>Les méthodes utiles (attention : les majuscules, la convention C# est <em>PascalCase</em> pour tout
+  ce qui est public) :</p>
+
+  <pre><code>nom.ToUpper()  nom.ToLower()  nom.Trim()
+nom.Contains(<span class="o">"eng"</span>)   nom.StartsWith(<span class="o">"P"</span>)   nom.Replace(<span class="o">"a"</span>, <span class="o">"@"</span>)
+nom.Split(<span class="o">','</span>)        <span class="h">string</span>.Join(<span class="o">", "</span>, liste)
+<span class="h">string</span>.IsNullOrEmpty(s)        <span class="h">string</span>.IsNullOrWhiteSpace(s)</code></pre>
+
+  <div class="warn">
+    <strong>Concaténer dans une boucle est un piège.</strong> Les chaînes étant immuables,
+    <code>s += x</code> alloue une nouvelle chaîne à chaque tour. Pour construire une grande chaîne,
+    utilise <code>StringBuilder</code> :
+    <pre style="margin-bottom:0"><code><span class="k">var</span> sb = <span class="k">new</span> <span class="h">StringBuilder</span>();
+<span class="k">foreach</span> (<span class="k">var</span> ligne <span class="k">in</span> lignes) sb.AppendLine(ligne);
+<span class="k">string</span> resultat = sb.ToString();</code></pre>
+  </div>
+
+  <h2 id="controle">Structures de contrôle</h2>
+  <p>Rien de surprenant, mais quelques différences notables :</p>
+
+  <pre><code><span class="k">if</span> (age &gt;= <span class="n">18</span>) { ... } <span class="k">else if</span> (age &gt; <span class="n">0</span>) { ... } <span class="k">else</span> { ... }
+
+<span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; <span class="n">10</span>; i++) { ... }
+
+<span class="k">foreach</span> (<span class="k">var</span> item <span class="k">in</span> collection) { ... }   <span class="c">// pas d'index, lecture seule</span>
+
+<span class="k">while</span> (condition) { ... }
+<span class="k">do</span> { ... } <span class="k">while</span> (condition);</code></pre>
+
+  <div class="danger">
+    <strong>Pas de « truthiness ».</strong> <code>if (0)</code>, <code>if ("")</code>,
+    <code>if (maListe)</code> ne compilent pas. Une condition <em>doit</em> être un <code>bool</code>.
+    C'est brutal au début quand on vient de PHP, et c'est un cadeau : plus jamais de bug dû à
+    <code>"0" == false</code>. Écris <code>if (liste.Count &gt; 0)</code> ou
+    <code>if (!string.IsNullOrEmpty(s))</code>.
+  </div>
+
+  <p>Le <code>switch</code> classique existe, mais on lui préfère la <strong>switch expression</strong>,
+  bien plus concise et qui <em>retourne une valeur</em> :</p>
+
+  <pre><code><span class="k">string</span> Categorie(<span class="k">int</span> age) =&gt; age <span class="k">switch</span>
+{
+    &lt; <span class="n">0</span>            =&gt; <span class="k">throw new</span> <span class="h">ArgumentException</span>(<span class="o">"Âge négatif"</span>),
+    &lt; <span class="n">13</span>           =&gt; <span class="o">"Enfant"</span>,
+    &gt;= <span class="n">13</span> and &lt; <span class="n">18</span> =&gt; <span class="o">"Adolescent"</span>,
+    &lt; <span class="n">65</span>           =&gt; <span class="o">"Adulte"</span>,
+    _              =&gt; <span class="o">"Senior"</span>        <span class="c">// _ = cas par défaut</span>
+};</code></pre>
+
+  <p>Le compilateur vérifie l'<strong>exhaustivité</strong> : s'il existe une valeur non couverte et pas
+  de <code>_</code>, tu obtiens un avertissement. C'est un filet de sécurité précieux.</p>
+
+  <h2 id="pattern">Pattern matching</h2>
+  <p>C# permet de tester la <em>forme</em> d'une valeur, pas seulement son égalité. C'est une des
+  fonctionnalités les plus utiles du langage moderne.</p>
+
+  <pre><code><span class="k">object</span> valeur = ObtenirQuelqueChose();
+
+<span class="k">string</span> description = valeur <span class="k">switch</span>
+{
+    <span class="k">null</span>                       =&gt; <span class="o">"rien"</span>,
+    <span class="k">int</span> n when n &lt; <span class="n">0</span>          =&gt; <span class="o">$"entier négatif {n}"</span>,
+    <span class="k">int</span> n                      =&gt; <span class="o">$"entier {n}"</span>,
+    <span class="k">string</span> { Length: <span class="n">0</span> }       =&gt; <span class="o">"chaîne vide"</span>,
+    <span class="k">string</span> s                   =&gt; <span class="o">$"chaîne de {s.Length} caractères"</span>,
+    <span class="k">int</span>[] { Length: &gt; <span class="n">2</span> } t   =&gt; <span class="o">$"tableau de {t.Length} entiers"</span>,
+    _                          =&gt; <span class="o">"autre chose"</span>
+};</code></pre>
+
+  <p>Le motif <code>int n</code> teste le type <em>et</em> déclare la variable typée dans la foulée. Le
+  <code>when</code> ajoute une garde. Ces motifs marchent aussi dans un <code>if</code> :</p>
+
+  <pre><code><span class="k">if</span> (valeur <span class="k">is string</span> s &amp;&amp; s.Length &gt; <span class="n">3</span>)
+    <span class="h">Console</span>.WriteLine(s.ToUpper());
+
+<span class="k">if</span> (client <span class="k">is</span> { Adresse.Ville: <span class="o">"Paris"</span> })     <span class="c">// motif de propriété imbriqué</span>
+    ...</code></pre>
+
+  <h2 id="records">Records &amp; immuabilité</h2>
+  <p>Un <code>record</code> est une classe (ou une struct) faite pour <strong>porter des données</strong>.
+  Le compilateur lui génère automatiquement l'égalité par valeur, un <code>ToString()</code> lisible, et
+  la copie non destructive.</p>
+
+  <pre><code><span class="k">public record</span> <span class="h">Client</span>(<span class="k">string</span> Nom, <span class="k">string</span> Email, <span class="k">int</span> Age);
+
+<span class="k">var</span> c1 = <span class="k">new</span> <span class="h">Client</span>(<span class="o">"Alice"</span>, <span class="o">"p@ex.com"</span>, <span class="n">32</span>);
+<span class="k">var</span> c2 = <span class="k">new</span> <span class="h">Client</span>(<span class="o">"Alice"</span>, <span class="o">"p@ex.com"</span>, <span class="n">32</span>);
+
+<span class="h">Console</span>.WriteLine(c1 == c2);      <span class="c">// True — égalité par VALEUR</span>
+<span class="h">Console</span>.WriteLine(c1);            <span class="c">// Client { Nom = Alice, Email = p@ex.com, Age = 32 }</span>
+
+<span class="c">// Copie non destructive : c3 est c1 avec un âge différent</span>
+<span class="k">var</span> c3 = c1 <span class="k">with</span> { Age = <span class="n">33</span> };</code></pre>
+
+  <p>Les propriétés d'un record positionnel sont <code>init</code>-only : on ne peut les définir qu'à la
+  construction. L'objet est immuable, donc trivialement sûr à partager entre threads.</p>
+
+  <p>Compare avec une <code>class</code> équivalente, où <code>c1 == c2</code> serait
+  <strong>false</strong> (comparaison de références) et où <code>Console.WriteLine(c1)</code> afficherait
+  le nom du type.</p>
+
+  <div class="tip">
+    <strong>Quand utiliser quoi ?</strong> <code>record</code> pour les DTO, les objets de configuration,
+    les messages, les valeurs du domaine (une adresse, un montant). <code>class</code> pour les entités
+    avec identité et comportement, les services. <code>struct</code> pour de petites valeurs
+    (16 octets max) créées en très grand nombre, quand la performance mesurée le justifie.
+  </div>
+
+  <h2 id="conversions">Conversions et parsing</h2>
+  <p>Aucune conversion implicite qui perd de l'information. Ce qui suit ne compile pas :</p>
+
+  <pre><code><span class="k">double</span> d = <span class="n">3.9</span>;
+<span class="k">int</span> i = d;              <span class="c">// ERREUR : perte de précision possible</span>
+<span class="k">int</span> i = (<span class="k">int</span>)d;        <span class="c">// OK : cast explicite → 3 (tronque, n'arrondit pas)</span>
+
+<span class="k">int</span> petit = <span class="n">42</span>;
+<span class="k">long</span> grand = petit;    <span class="c">// OK : conversion implicite élargissante, sans perte</span></code></pre>
+
+  <p>Pour transformer une chaîne en nombre, la bonne pratique est <code>TryParse</code> — jamais
+  <code>Parse</code> sur une entrée utilisateur :</p>
+
+  <pre><code><span class="k">string</span> saisie = <span class="h">Console</span>.ReadLine() ?? <span class="o">""</span>;
+
+<span class="c">// Mauvais : lève une exception si la saisie est invalide</span>
+<span class="k">int</span> n = <span class="k">int</span>.Parse(saisie);
+
+<span class="c">// Bon : retourne un bool, remplit la variable de sortie</span>
+<span class="k">if</span> (<span class="k">int</span>.TryParse(saisie, <span class="k">out int</span> valeur))
+    <span class="h">Console</span>.WriteLine(valeur * <span class="n">2</span>);
+<span class="k">else</span>
+    <span class="h">Console</span>.WriteLine(<span class="o">"Nombre invalide"</span>);</code></pre>
+
+  <p>Le mot-clé <code>out</code> déclare un paramètre de <em>sortie</em> : la méthode s'engage à
+  l'assigner. La déclaration se fait directement dans l'appel — un idiome C# très courant.</p>
+
+  <div class="warn">
+    <strong>Culture et parsing.</strong> <code>double.Parse("1.5")</code> échoue sur une machine
+    configurée en français, où le séparateur décimal est la virgule ! Pour toute donnée machine (JSON,
+    CSV, API), force la culture invariante :
+    <code>double.Parse(s, CultureInfo.InvariantCulture)</code>. Pour l'affichage à l'utilisateur, garde
+    la culture locale. C'est une source de bugs classique en production.
+  </div>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Le compilateur est ton relecteur : type explicite ou <code>var</code>, mais
+    toujours statique. Types valeur = copie, types référence = partage. Active <code>Nullable</code> et
+    obéis à ses avertissements. Pas de truthiness. <code>decimal</code> pour l'argent. Switch expression
+    et pattern matching pour un code déclaratif et exhaustif.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Crée un projet jetable : <code>dotnet new console -o Bases &amp;&amp; cd Bases</code>.
+    Vérifie que <code>&lt;Nullable&gt;enable&lt;/Nullable&gt;</code> est bien dans le <code>.csproj</code>.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Piéger le double</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris un programme qui additionne <code>0.1</code> dix fois dans un <code>double</code>, puis
+      dans un <code>decimal</code>, et affiche les deux résultats avec 20 décimales
+      (<code>{x:F20}</code>). Explique ce que tu observes.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">double</span> d = <span class="n">0</span>;
+<span class="k">decimal</span> m = <span class="n">0</span>;
+<span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; <span class="n">10</span>; i++) { d += <span class="n">0.1</span>; m += <span class="n">0.1m</span>; }
+
+<span class="h">Console</span>.WriteLine(<span class="o">$"double  : {d:F20}"</span>);   <span class="c">// 0.99999999999999989000</span>
+<span class="h">Console</span>.WriteLine(<span class="o">$"decimal : {m:F20}"</span>);   <span class="c">// 1.00000000000000000000</span>
+<span class="h">Console</span>.WriteLine(d == <span class="n">1.0</span>);              <span class="c">// False</span></code></pre>
+        <p><code>0.1</code> n'a pas de représentation exacte en base 2 (comme <code>1/3</code> n'en a pas
+        en base 10). Chaque addition accumule une micro-erreur. <code>decimal</code> stocke la mantisse en
+        base 10, donc <code>0.1</code> est exact. Imagine ce bug sur un panier e-commerce : le total
+        affiché diffère du total facturé d'un centime.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Valeur ou référence ?</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Sans exécuter le code, prédis ce qu'affiche ce programme. Puis vérifie.</p>
+      <pre><code><span class="k">void</span> Modifier(<span class="k">int</span> n, <span class="h">List</span>&lt;<span class="k">int</span>&gt; liste, <span class="k">string</span> s)
+{
+    n = <span class="n">99</span>;
+    liste.Add(<span class="n">99</span>);
+    s = <span class="o">"modifié"</span>;
+}
+
+<span class="k">int</span> nombre = <span class="n">1</span>;
+<span class="k">var</span> nombres = <span class="k">new</span> <span class="h">List</span>&lt;<span class="k">int</span>&gt; { <span class="n">1</span> };
+<span class="k">string</span> texte = <span class="o">"origine"</span>;
+
+Modifier(nombre, nombres, texte);
+<span class="h">Console</span>.WriteLine(<span class="o">$"{nombre} / {nombres.Count} / {texte}"</span>);</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Affiche <strong><code>1 / 2 / origine</code></strong>.</p>
+        <ul>
+          <li><code>nombre</code> : type valeur, la méthode reçoit une copie. Inchangé.</li>
+          <li><code>nombres</code> : type référence, la méthode reçoit une copie de la
+          <em>référence</em> — elle pointe vers la même liste, qu'elle mute. <code>Count</code> passe à 2.</li>
+          <li><code>texte</code> : type référence, mais <code>s = "modifié"</code> ne mute pas la chaîne :
+          ça réaffecte la <em>variable locale</em> <code>s</code> pour qu'elle pointe ailleurs. La variable
+          <code>texte</code> de l'appelant n'est pas touchée.</li>
+        </ul>
+        <p>La leçon : le paramètre est <em>toujours</em> passé par valeur. Pour un type référence, la
+        « valeur » copiée est l'adresse. Muter l'objet pointé est visible ; réaffecter le paramètre ne
+        l'est pas. Pour réaffecter la variable de l'appelant, il faudrait <code>ref string s</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Dompter les avertissements de nullabilité</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Ce code produit trois avertissements. Corrige-le sans utiliser l'opérateur <code>!</code>.</p>
+      <pre><code><span class="k">public class</span> <span class="h">Utilisateur</span>
+{
+    <span class="k">public string</span> Nom { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public string</span> Surnom { <span class="k">get</span>; <span class="k">set</span>; }
+}
+
+<span class="k">string</span> Afficher(<span class="h">Utilisateur</span>? u)
+{
+    <span class="k">return</span> u.Nom.ToUpper() + <span class="o">" ("</span> + u.Surnom.ToUpper() + <span class="o">")"</span>;
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">Utilisateur</span>
+{
+    <span class="c">// required : le compilateur exige l'initialisation à la construction</span>
+    <span class="k">public required string</span> Nom { <span class="k">get</span>; <span class="k">set</span>; }
+
+    <span class="c">// Surnom est optionnel par nature → on le déclare nullable</span>
+    <span class="k">public string</span>? Surnom { <span class="k">get</span>; <span class="k">set</span>; }
+}
+
+<span class="k">string</span> Afficher(<span class="h">Utilisateur</span>? u)
+{
+    <span class="k">if</span> (u <span class="k">is null</span>) <span class="k">return</span> <span class="o">"(aucun utilisateur)"</span>;
+
+    <span class="k">string</span> surnom = u.Surnom?.ToUpper() ?? <span class="o">"sans surnom"</span>;
+    <span class="k">return</span> <span class="o">$"{u.Nom.ToUpper()} ({surnom})"</span>;
+}</code></pre>
+        <p>Trois corrections, trois idées distinctes. <code>required</code> déplace la garantie vers la
+        construction : impossible de créer un <code>Utilisateur</code> sans <code>Nom</code>. Le
+        <code>?</code> sur <code>Surnom</code> <em>documente dans le type</em> qu'il peut être absent. Et
+        le <code>if (u is null) return</code> laisse l'analyse de flux conclure que <code>u</code> est
+        non-null en dessous. Le compilateur ne t'embête plus — parce que le code est réellement sûr,
+        pas parce qu'on l'a fait taire.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Classifier avec le pattern matching</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris une méthode <code>string Decrire(object o)</code> qui retourne :
+      <code>"vide"</code> pour null ; <code>"zéro"</code> pour l'entier 0 ; <code>"entier pair"</code> /
+      <code>"entier impair"</code> pour les autres entiers ; <code>"prix : X €"</code> pour un
+      <code>decimal</code> ; <code>"liste de N éléments"</code> pour une <code>List&lt;int&gt;</code> ;
+      <code>"inconnu"</code> sinon. Utilise une seule switch expression.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">string</span> Decrire(<span class="k">object</span>? o) =&gt; o <span class="k">switch</span>
+{
+    <span class="k">null</span>                     =&gt; <span class="o">"vide"</span>,
+    <span class="n">0</span>                        =&gt; <span class="o">"zéro"</span>,
+    <span class="k">int</span> n when n % <span class="n">2</span> == <span class="n">0</span>   =&gt; <span class="o">"entier pair"</span>,
+    <span class="k">int</span>                      =&gt; <span class="o">"entier impair"</span>,
+    <span class="k">decimal</span> p               =&gt; <span class="o">$"prix : {p:0.00} €"</span>,
+    <span class="h">List</span>&lt;<span class="k">int</span>&gt; { Count: <span class="k">var</span> c } =&gt; <span class="o">$"liste de {c} éléments"</span>,
+    _                        =&gt; <span class="o">"inconnu"</span>
+};</code></pre>
+        <p>Points de détail : l'ordre compte, les motifs sont évalués de haut en bas — <code>0</code> doit
+        précéder <code>int n</code>. Le motif <code>int</code> sans nom de variable est valide quand on
+        n'a pas besoin de la valeur. Et <code>{ Count: var c }</code> est un motif de propriété qui
+        capture <code>Count</code> au passage.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Record contre class</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Modélise un <code>Point</code> (X, Y) une fois en <code>record</code>, une fois en
+      <code>class</code> avec des propriétés. Compare : l'égalité de deux points identiques,
+      l'affichage par <code>Console.WriteLine</code>, la valeur de <code>GetHashCode()</code>, et
+      l'usage comme clé de dictionnaire. Que se passe-t-il si tu mets un <code>class</code> mutable comme
+      clé et que tu la modifies ensuite ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public record</span> <span class="h">PointR</span>(<span class="k">int</span> X, <span class="k">int</span> Y);
+
+<span class="k">public class</span> <span class="h">PointC</span>
+{
+    <span class="k">public int</span> X { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public int</span> Y { <span class="k">get</span>; <span class="k">set</span>; }
+}
+
+<span class="k">var</span> r1 = <span class="k">new</span> <span class="h">PointR</span>(<span class="n">1</span>, <span class="n">2</span>);  <span class="k">var</span> r2 = <span class="k">new</span> <span class="h">PointR</span>(<span class="n">1</span>, <span class="n">2</span>);
+<span class="k">var</span> c1 = <span class="k">new</span> <span class="h">PointC</span> { X = <span class="n">1</span>, Y = <span class="n">2</span> };
+<span class="k">var</span> c2 = <span class="k">new</span> <span class="h">PointC</span> { X = <span class="n">1</span>, Y = <span class="n">2</span> };
+
+<span class="h">Console</span>.WriteLine(r1 == r2);   <span class="c">// True  — égalité par valeur</span>
+<span class="h">Console</span>.WriteLine(c1 == c2);   <span class="c">// False — égalité par référence</span>
+<span class="h">Console</span>.WriteLine(r1);          <span class="c">// PointR { X = 1, Y = 2 }</span>
+<span class="h">Console</span>.WriteLine(c1);          <span class="c">// PointC   (juste le nom du type)</span>
+
+<span class="k">var</span> dico = <span class="k">new</span> <span class="h">Dictionary</span>&lt;<span class="h">PointR</span>, <span class="k">string</span>&gt; { [r1] = <span class="o">"origine"</span> };
+<span class="h">Console</span>.WriteLine(dico[r2]);   <span class="c">// "origine" ! r2 a le même hash que r1</span></code></pre>
+        <p>Le piège de la clé mutable :</p>
+        <pre><code><span class="k">var</span> dico2 = <span class="k">new</span> <span class="h">Dictionary</span>&lt;<span class="h">PointC</span>, <span class="k">string</span>&gt; { [c1] = <span class="o">"origine"</span> };
+c1.X = <span class="n">999</span>;                    <span class="c">// on mute la clé après insertion</span>
+<span class="h">Console</span>.WriteLine(dico2.ContainsKey(c1));  <span class="c">// True (par chance : hash par référence)</span></code></pre>
+        <p>Ici <code>PointC</code> s'en sort parce qu'il n'a pas redéfini <code>GetHashCode()</code> : le
+        hash dérive de l'identité de l'objet, que muter X ne change pas. Mais si tu implémentes
+        <code>Equals</code>/<code>GetHashCode</code> à partir de X et Y (ce qu'on fait toujours pour une
+        classe de valeur), muter la clé la rend <strong>introuvable</strong> : elle est rangée dans le
+        mauvais seau du dictionnaire. C'est précisément pour ça qu'un <code>record</code>, immuable par
+        défaut, est le bon outil pour une clé — l'immuabilité n'est pas une coquetterie, c'est ce qui
+        rend le hash stable.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="01-ecosysteme.html"><span class="dir">← Thème précédent</span><span class="lbl">01 · L'écosystème .NET</span></a>
+    <a class="next" href="03-poo.html"><span class="dir">Thème suivant →</span><span class="lbl">03 · POO &amp; typage avancé</span></a>
+  </div>
+
+</div>
+</body>
+</html>

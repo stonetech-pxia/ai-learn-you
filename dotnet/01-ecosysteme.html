@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · L'écosystème .NET &amp; la CLI — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 01 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 01</span>
+    <h1>L'écosystème .NET &amp; la CLI</h1>
+    <p class="lead">Avant d'écrire une ligne de C#, il faut savoir ce qu'on manipule. .NET n'est pas
+    un langage : c'est une plateforme d'exécution. Comprendre la différence entre SDK, runtime, assembly
+    et projet t'évitera des heures de confusion.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#cest-quoi">Qu'est-ce que .NET, exactement ?</a></li>
+      <li><a href="#compilation">Le modèle de compilation</a></li>
+      <li><a href="#sdk-runtime">SDK, runtime, versions</a></li>
+      <li><a href="#cli">La CLI <code>dotnet</code></a></li>
+      <li><a href="#csproj">Le fichier <code>.csproj</code></a></li>
+      <li><a href="#nuget">NuGet : les paquets</a></li>
+      <li><a href="#solutions">Solutions et multi-projets</a></li>
+      <li><a href="#modele">Le modèle d'exécution (vs PHP)</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="cest-quoi">Qu'est-ce que .NET, exactement ?</h2>
+  <p>Le mot « .NET » désigne trois choses différentes qu'on confond sans arrêt :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Terme</th><th>Ce que c'est</th><th>Analogie</th></tr></thead>
+    <tbody>
+      <tr><td><strong>C#</strong></td><td>Un langage de programmation</td><td>PHP, JavaScript</td></tr>
+      <tr><td><strong>.NET (runtime)</strong></td><td>La machine virtuelle qui exécute le code compilé + la bibliothèque standard</td><td>Zend Engine, Node.js/V8</td></tr>
+      <tr><td><strong>.NET SDK</strong></td><td>Le runtime + le compilateur + la CLI + les modèles de projet</td><td><code>php</code> + <code>composer</code> + outils</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>D'autres langages tournent sur .NET (F#, Visual Basic), mais <strong>C# est le choix par défaut</strong>
+  et représente l'écrasante majorité du code professionnel. C'est celui qu'on utilisera.</p>
+
+  <p>Le runtime s'appelle le <strong>CLR</strong> (<em>Common Language Runtime</em>). Il fournit :
+  la gestion mémoire automatique (garbage collector), la compilation à la volée, la gestion des
+  exceptions, le multithreading, et la sécurité de type.</p>
+
+  <div class="warn">
+    <strong>Attention au vocabulaire historique.</strong> « .NET Framework » (avec un F majuscule,
+    versions 1.0 à 4.8) est l'<em>ancienne</em> plateforme, Windows uniquement, en maintenance seulement.
+    « .NET Core » puis simplement « .NET » (versions 5, 6, 7, 8, 9, 10…) est la plateforme moderne,
+    multiplateforme et open source. Si un tutoriel parle de « .NET Framework 4.x », il est périmé pour
+    un nouveau projet.
+  </div>
+
+  <h2 id="compilation">Le modèle de compilation</h2>
+  <p>Voici la différence la plus importante avec PHP. Ton code C# passe par <strong>deux</strong>
+  compilations :</p>
+
+  <pre><code><span class="c">   Program.cs          MonApp.dll              code machine</span>
+<span class="c">  ┌──────────┐        ┌──────────┐            ┌──────────┐</span>
+<span class="c">  │  C#      │──Roslyn│   IL     │────JIT────▶│  x64/ARM │</span>
+<span class="c">  │  source  │  ─────▶│ bytecode │  (runtime) │  natif   │</span>
+<span class="c">  └──────────┘        └──────────┘            └──────────┘</span>
+<span class="c">   à la compilation   dotnet build           au lancement</span></code></pre>
+
+  <ol>
+    <li><strong>Roslyn</strong> (le compilateur C#) traduit ton source en <strong>IL</strong>
+    (<em>Intermediate Language</em>), un bytecode indépendant du processeur. Résultat : un fichier
+    <code>.dll</code> — une <strong>assembly</strong>.</li>
+    <li>Au lancement, le <strong>JIT</strong> (<em>Just-In-Time compiler</em>) traduit l'IL en code
+    machine natif, méthode par méthode, à la première exécution de chacune.</li>
+  </ol>
+
+  <p>Conséquence pratique : le code <strong>chauffe</strong>. Les premières requêtes d'une API sont plus
+  lentes que les suivantes, car le JIT n'a pas encore compilé les chemins chauds. Au bout de quelques
+  milliers d'exécutions, il recompile même certaines méthodes de façon plus agressive.</p>
+
+  <div class="php">
+    <strong>Face à PHP.</strong> En PHP, chaque requête HTTP repart d'un état vierge : le script est
+    parsé (ou lu depuis OPcache), exécuté, puis <em>tout est jeté</em>. En .NET, l'application est un
+    <strong>processus qui vit longtemps</strong> et sert des milliers de requêtes. Une variable statique
+    reste en mémoire entre deux requêtes. Ça change tout : le cache en mémoire devient trivial, mais une
+    fuite mémoire ou un état partagé mal protégé devient un vrai bug de production.
+  </div>
+
+  <div class="php">
+    <strong>Face à Node.js.</strong> Le modèle est beaucoup plus proche : un processus long-vivant, une
+    boucle d'événements, de l'asynchrone partout. Deux différences majeures : .NET est
+    <strong>multithreadé</strong> (Node est mono-thread pour le JS), et .NET est
+    <strong>compilé et typé statiquement</strong> — les erreurs de type sont attrapées avant l'exécution.
+  </div>
+
+  <h2 id="sdk-runtime">SDK, runtime et versions</h2>
+  <p>Sur ta machine de développement, tu installes le <strong>SDK</strong>. Sur un serveur de production
+  qui ne fait qu'exécuter, le <strong>runtime</strong> seul suffit (ou rien du tout, si tu publies une
+  application autonome — on verra ça au thème 10).</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet</span> --list-sdks
+<span class="o">8.0.404 [C:\Program Files\dotnet\sdk]</span>
+<span class="o">9.0.100 [C:\Program Files\dotnet\sdk]</span>
+
+<span class="p">$</span> <span class="k">dotnet</span> --list-runtimes
+<span class="o">Microsoft.AspNetCore.App 9.0.0</span>    <span class="c"># runtime web</span>
+<span class="o">Microsoft.NETCore.App 9.0.0</span>        <span class="c"># runtime de base</span></code></pre>
+
+  <p>Un SDK récent sait compiler pour des versions <em>plus anciennes</em> du runtime. C'est le fichier
+  <code>.csproj</code> qui décide de la version ciblée, via <code>TargetFramework</code>.</p>
+
+  <div class="note">
+    <strong>Quelle version choisir ?</strong> Les versions <strong>paires sont LTS</strong> (support
+    3 ans : .NET 8, .NET 10), les impaires sont STS (18 mois : .NET 9). Pour un projet professionnel,
+    prends la dernière LTS, sauf besoin précis. Le code de ce tutoriel fonctionne sur .NET 8 et
+    au-delà.
+  </div>
+
+  <p>Pour figer la version du SDK utilisée par une équipe entière, on pose un fichier
+  <code>global.json</code> à la racine du dépôt :</p>
+
+  <pre><code><span class="c">// global.json</span>
+{
+  <span class="o">"sdk"</span>: {
+    <span class="o">"version"</span>: <span class="o">"9.0.100"</span>,
+    <span class="o">"rollForward"</span>: <span class="o">"latestFeature"</span>
+  }
+}</code></pre>
+
+  <h2 id="cli">La CLI <code>dotnet</code></h2>
+  <p>Tout se fait ici. Ces commandes constituent 95 % de ton usage quotidien :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet new</span> console -o MonApp      <span class="c"># créer un projet console</span>
+<span class="p">$</span> <span class="k">dotnet new</span> webapi -o MonApi        <span class="c"># créer une API web</span>
+<span class="p">$</span> <span class="k">dotnet new</span> classlib -o MaLib       <span class="c"># créer une bibliothèque</span>
+<span class="p">$</span> <span class="k">dotnet new</span> xunit -o MesTests        <span class="c"># créer un projet de tests</span>
+
+<span class="p">$</span> <span class="k">dotnet restore</span>                     <span class="c"># télécharger les dépendances (implicite)</span>
+<span class="p">$</span> <span class="k">dotnet build</span>                       <span class="c"># compiler → bin/Debug/net9.0/</span>
+<span class="p">$</span> <span class="k">dotnet run</span>                         <span class="c"># build + exécute</span>
+<span class="p">$</span> <span class="k">dotnet watch run</span>                   <span class="c"># relance à chaque sauvegarde (hot reload)</span>
+<span class="p">$</span> <span class="k">dotnet test</span>                        <span class="c"># exécute les tests</span>
+<span class="p">$</span> <span class="k">dotnet publish</span> -c Release          <span class="c"># produit un livrable optimisé</span>
+
+<span class="p">$</span> <span class="k">dotnet add package</span> Serilog        <span class="c"># ajouter une dépendance NuGet</span>
+<span class="p">$</span> <span class="k">dotnet list package</span>                <span class="c"># lister les dépendances</span>
+<span class="p">$</span> <span class="k">dotnet remove package</span> Serilog     <span class="c"># retirer une dépendance</span>
+
+<span class="p">$</span> <span class="k">dotnet format</span>                      <span class="c"># formater le code</span>
+<span class="p">$</span> <span class="k">dotnet clean</span>                       <span class="c"># vider bin/ et obj/</span></code></pre>
+
+  <div class="tip">
+    <strong><code>dotnet watch run</code> est ton meilleur ami.</strong> Il surveille les fichiers,
+    recompile et redémarre automatiquement. C'est l'équivalent de <code>nodemon</code> ou du rechargement
+    automatique de <code>php -S</code>. Utilise-le systématiquement pendant le développement.
+  </div>
+
+  <p>Débogage vs release : <code>dotnet build</code> compile en <strong>Debug</strong> par défaut
+  (symboles de débogage, pas d'optimisation). <code>-c Release</code> active les optimisations du
+  compilateur et du JIT. Ne mesure <em>jamais</em> la performance en mode Debug — les chiffres sont
+  faux.</p>
+
+  <h2 id="csproj">Le fichier <code>.csproj</code></h2>
+  <p>C'est le <code>composer.json</code> de .NET. Il est en XML, mais rassure-toi : le format moderne
+  (« SDK-style ») est extrêmement court. Voici un fichier de projet console complet :</p>
+
+  <pre><code><span class="c">&lt;!-- MonApp.csproj --&gt;</span>
+&lt;<span class="h">Project</span> Sdk=<span class="o">"Microsoft.NET.Sdk"</span>&gt;
+
+  &lt;<span class="h">PropertyGroup</span>&gt;
+    &lt;<span class="h">OutputType</span>&gt;Exe&lt;/<span class="h">OutputType</span>&gt;
+    &lt;<span class="h">TargetFramework</span>&gt;net9.0&lt;/<span class="h">TargetFramework</span>&gt;
+    &lt;<span class="h">ImplicitUsings</span>&gt;enable&lt;/<span class="h">ImplicitUsings</span>&gt;
+    &lt;<span class="h">Nullable</span>&gt;enable&lt;/<span class="h">Nullable</span>&gt;
+  &lt;/<span class="h">PropertyGroup</span>&gt;
+
+  &lt;<span class="h">ItemGroup</span>&gt;
+    &lt;<span class="h">PackageReference</span> Include=<span class="o">"Serilog"</span> Version=<span class="o">"4.1.0"</span> /&gt;
+  &lt;/<span class="h">ItemGroup</span>&gt;
+
+&lt;/<span class="h">Project</span>&gt;</code></pre>
+
+  <p>Chaque ligne compte :</p>
+  <ul>
+    <li><strong><code>Sdk="Microsoft.NET.Sdk"</code></strong> — le jeu de règles de build. Pour une API
+    web ce sera <code>Microsoft.NET.Sdk.Web</code>.</li>
+    <li><strong><code>OutputType</code></strong> — <code>Exe</code> (exécutable) ou <code>Library</code>
+    (la valeur par défaut, produit une <code>.dll</code>).</li>
+    <li><strong><code>TargetFramework</code></strong> — la version de .NET ciblée.</li>
+    <li><strong><code>ImplicitUsings</code></strong> — importe automatiquement les namespaces courants
+    (<code>System</code>, <code>System.Linq</code>, <code>System.Collections.Generic</code>…). Tu n'as
+    plus à les écrire en haut de chaque fichier.</li>
+    <li><strong><code>Nullable</code></strong> — active l'analyse de nullabilité. <strong>Toujours
+    l'activer</strong> : c'est la fonctionnalité qui élimine la majorité des
+    <code>NullReferenceException</code>. On y revient au thème 02.</li>
+  </ul>
+
+  <p>Remarque : il n'y a <strong>aucune liste de fichiers source</strong>. Tous les <code>.cs</code> du
+  dossier et de ses sous-dossiers sont compilés automatiquement. Pas d'autoloader à configurer, pas de
+  <code>require</code>.</p>
+
+  <div class="php">
+    <strong>Face à PHP.</strong> Pas de PSR-4, pas d'autoload, pas de <code>require</code>. Le compilateur
+    voit tous les fichiers du projet en même temps. Les <code>namespace</code> C# servent uniquement à
+    organiser les noms et éviter les collisions — <em>ils n'ont aucun lien avec l'arborescence des
+    dossiers</em> (même si par convention on les fait correspondre).
+  </div>
+
+  <h2 id="nuget">NuGet : les paquets</h2>
+  <p>NuGet est à .NET ce que Packagist est à Composer et npm à Node. Une seule commande :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet add package</span> Newtonsoft.Json
+<span class="p">$</span> <span class="k">dotnet add package</span> Serilog --version 4.1.0
+<span class="p">$</span> <span class="k">dotnet list package</span> --outdated       <span class="c"># quelles maj sont disponibles</span>
+<span class="p">$</span> <span class="k">dotnet list package</span> --vulnerable     <span class="c"># failles de sécurité connues</span></code></pre>
+
+  <p>Différence structurante avec <code>node_modules</code> : les paquets sont téléchargés dans un
+  <strong>cache global</strong> (<code>~/.nuget/packages</code>), pas copiés dans chaque projet. Dix
+  projets qui utilisent Serilog 4.1.0 partagent le même dossier sur disque.</p>
+
+  <p>Le fichier de verrouillage (l'équivalent de <code>composer.lock</code>) n'est pas activé par défaut.
+  Pour des builds reproductibles en CI, active-le :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet restore</span> --use-lock-file    <span class="c"># génère packages.lock.json</span>
+<span class="p">$</span> <span class="k">dotnet restore</span> --locked-mode      <span class="c"># échoue si le lock ne correspond pas (CI)</span></code></pre>
+
+  <div class="warn">
+    <strong>Le piège des versions.</strong> <code>&lt;PackageReference Version="4.1.0" /&gt;</code>
+    signifie « <em>au minimum</em> 4.1.0 », pas « exactement 4.1.0 ». NuGet résout la version la plus
+    basse qui satisfait toutes les contraintes. Pour verrouiller strictement, utilise la syntaxe
+    d'intervalle : <code>Version="[4.1.0]"</code>.
+  </div>
+
+  <h2 id="solutions">Solutions et projets multiples</h2>
+  <p>Une application professionnelle est presque toujours découpée en plusieurs projets, regroupés dans
+  une <strong>solution</strong> (fichier <code>.sln</code>). C'est un simple conteneur pour l'outillage
+  — il ne fait qu'énumérer les projets.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet new</span> sln -n Boutique
+<span class="p">$</span> <span class="k">dotnet new</span> webapi    -o src/Boutique.Api
+<span class="p">$</span> <span class="k">dotnet new</span> classlib  -o src/Boutique.Domaine
+<span class="p">$</span> <span class="k">dotnet new</span> xunit     -o tests/Boutique.Tests
+
+<span class="p">$</span> <span class="k">dotnet sln</span> add src/Boutique.Api src/Boutique.Domaine tests/Boutique.Tests
+
+<span class="c"># l'API dépend du domaine, les tests dépendent des deux</span>
+<span class="p">$</span> <span class="k">dotnet add</span> src/Boutique.Api <span class="k">reference</span> src/Boutique.Domaine
+<span class="p">$</span> <span class="k">dotnet add</span> tests/Boutique.Tests <span class="k">reference</span> src/Boutique.Api
+
+<span class="p">$</span> <span class="k">dotnet build</span>            <span class="c"># construit toute la solution</span>
+<span class="p">$</span> <span class="k">dotnet test</span>             <span class="c"># lance tous les projets de test</span></code></pre>
+
+  <p>Le graphe de dépendances entre projets doit rester <strong>acyclique</strong> : le compilateur
+  refuse les références circulaires. C'est une contrainte saine — elle force une architecture en
+  couches.</p>
+
+  <h2 id="modele">Le modèle d'exécution : ce qui va te surprendre</h2>
+
+  <p>Reprenons la conséquence la plus lourde du modèle « processus long-vivant ». Prends ce code :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">Compteur</span>
+{
+    <span class="k">public static int</span> Total = <span class="n">0</span>;   <span class="c">// static = partagé par tout le processus</span>
+}</code></pre>
+
+  <p>En PHP, une variable statique meurt à la fin de la requête. En .NET, <code>Compteur.Total</code>
+  survit à toutes les requêtes HTTP, et <strong>plusieurs threads peuvent l'incrémenter en même
+  temps</strong>. Sans synchronisation, tu perds des incréments. C'est une classe entière de bugs qui
+  n'existe pas en PHP.</p>
+
+  <div class="danger">
+    <strong>La règle d'or.</strong> Tout état statique et mutable dans une application web .NET est
+    suspect. Si tu as besoin d'un cache partagé, utilise les outils prévus (<code>IMemoryCache</code>,
+    <code>ConcurrentDictionary</code>) et non une variable statique nue. On approfondit aux thèmes 05 et 07.
+  </div>
+
+  <h3>Le point d'entrée</h3>
+  <p>Un projet console fraîchement créé contient un unique <code>Program.cs</code> :</p>
+
+  <pre><code><span class="c">// Program.cs — "top-level statements" : pas de classe, pas de Main visible</span>
+<span class="h">Console</span>.WriteLine(<span class="o">"Bonjour .NET"</span>);</code></pre>
+
+  <p>Le compilateur enrobe ça dans une classe et une méthode <code>Main</code> invisible. C'est du sucre
+  syntaxique, très pratique pour les petits programmes et pour le fichier de démarrage d'une API. La
+  forme complète, encore très courante, est :</p>
+
+  <pre><code><span class="k">namespace</span> <span class="h">MonApp</span>;
+
+<span class="k">public class</span> <span class="h">Program</span>
+{
+    <span class="k">public static void</span> Main(<span class="k">string</span>[] args)
+    {
+        <span class="h">Console</span>.WriteLine(<span class="o">"Bonjour .NET"</span>);
+    }
+}</code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> SDK = outils + runtime. C# → IL (compilation) → natif (JIT, au
+    lancement). Le <code>.csproj</code> est court et n'énumère pas les fichiers. NuGet = un cache global,
+    pas un <code>node_modules</code>. Et surtout : ton application est un <strong>processus qui
+    vit</strong>, pas un script qui meurt.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Travaille dans un dossier jetable. Tout se fait au terminal.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Premier projet, de A à Z</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Crée un projet console nommé <code>Salut</code>, modifie-le pour qu'il affiche le premier
+      argument de la ligne de commande (ou <code>"inconnu"</code> s'il n'y en a pas), et exécute-le en lui
+      passant ton prénom.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">dotnet new</span> console -o Salut
+<span class="p">$</span> <span class="k">cd</span> Salut</code></pre>
+        <p>Dans <code>Program.cs</code> :</p>
+        <pre><code><span class="k">string</span> nom = args.Length &gt; <span class="n">0</span> ? args[<span class="n">0</span>] : <span class="o">"inconnu"</span>;
+<span class="h">Console</span>.WriteLine(<span class="o">$"Bonjour, {nom} !"</span>);</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">dotnet run</span> -- Alice
+<span class="o">Bonjour, Alice !</span></code></pre>
+        <p>Le <code>--</code> sépare les arguments de <code>dotnet run</code> de ceux destinés à ton
+        programme. Sans lui, <code>dotnet</code> essaierait d'interpréter <code>Alice</code> comme une
+        de ses propres options. Note aussi la chaîne interpolée <code>$"..."</code> : c'est l'équivalent
+        des template literals JS <code>`...`</code> ou de l'interpolation PHP en guillemets doubles.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Inspecter le résultat de la compilation</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Compile le projet de l'exercice 1, puis trouve le fichier <code>.dll</code> produit. Exécute-le
+      directement avec <code>dotnet</code> sans passer par <code>dotnet run</code>. Quelle est la taille
+      de la DLL ? Que contient d'autre le dossier de sortie ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">dotnet build</span>
+<span class="p">$</span> <span class="k">ls</span> bin/Debug/net9.0/
+<span class="o">Salut.dll</span>          <span class="c"># ton code en IL (quelques Ko)</span>
+<span class="o">Salut.exe</span>          <span class="c"># un lanceur natif qui démarre le runtime</span>
+<span class="o">Salut.pdb</span>          <span class="c"># symboles de débogage</span>
+<span class="o">Salut.deps.json</span>    <span class="c"># graphe des dépendances</span>
+<span class="o">Salut.runtimeconfig.json</span>  <span class="c"># version de runtime requise</span>
+
+<span class="p">$</span> <span class="k">dotnet</span> bin/Debug/net9.0/Salut.dll Alice
+<span class="o">Bonjour, Alice !</span></code></pre>
+        <p>La DLL fait quelques kilo-octets : elle ne contient <em>que</em> ton IL. Tout le reste (la
+        bibliothèque standard, le GC, le JIT) vit dans le runtime partagé installé sur la machine. C'est
+        pourquoi <code>runtimeconfig.json</code> existe : il indique quelle version de runtime chercher.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Ajouter une dépendance NuGet</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Ajoute le paquet <code>Humanizer</code> à ton projet. Utilise-le pour afficher, en français,
+      le temps écoulé depuis une date passée (ex. « il y a 3 jours »). Vérifie ensuite dans le
+      <code>.csproj</code> ce que la commande a modifié.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">dotnet add package</span> Humanizer</code></pre>
+        <pre><code><span class="k">using</span> <span class="h">Humanizer</span>;
+<span class="k">using</span> <span class="h">System.Globalization</span>;
+
+<span class="h">CultureInfo</span>.CurrentUICulture = <span class="k">new</span> <span class="h">CultureInfo</span>(<span class="o">"fr-FR"</span>);
+
+<span class="h">DateTime</span> passe = <span class="h">DateTime</span>.UtcNow.AddDays(<span class="n">-3</span>);
+<span class="h">Console</span>.WriteLine(passe.Humanize(dateToCompareAgainst: <span class="h">DateTime</span>.UtcNow));
+<span class="c">// → "il y a 3 jours"</span></code></pre>
+        <p>Le <code>.csproj</code> a gagné un <code>&lt;ItemGroup&gt;</code> contenant
+        <code>&lt;PackageReference Include="Humanizer" Version="..." /&gt;</code>. C'est la seule trace :
+        aucun fichier n'a été copié dans le projet, le paquet vit dans <code>~/.nuget/packages</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Une solution à deux projets</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée une solution <code>Calc</code> contenant une bibliothèque <code>Calc.Coeur</code> (avec une
+      classe exposant une méthode d'addition) et une console <code>Calc.Cli</code> qui l'utilise. Fais
+      référencer la bibliothèque par la console, et vérifie que <code>dotnet build</code> à la racine
+      construit les deux.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">dotnet new</span> sln -n Calc
+<span class="p">$</span> <span class="k">dotnet new</span> classlib -o Calc.Coeur
+<span class="p">$</span> <span class="k">dotnet new</span> console  -o Calc.Cli
+<span class="p">$</span> <span class="k">dotnet sln</span> add Calc.Coeur Calc.Cli
+<span class="p">$</span> <span class="k">dotnet add</span> Calc.Cli <span class="k">reference</span> Calc.Coeur</code></pre>
+        <p><code>Calc.Coeur/Class1.cs</code> → renomme en <code>Operations.cs</code> :</p>
+        <pre><code><span class="k">namespace</span> <span class="h">Calc.Coeur</span>;
+
+<span class="k">public static class</span> <span class="h">Operations</span>
+{
+    <span class="k">public static int</span> Additionner(<span class="k">int</span> a, <span class="k">int</span> b) =&gt; a + b;
+}</code></pre>
+        <p><code>Calc.Cli/Program.cs</code> :</p>
+        <pre><code><span class="k">using</span> <span class="h">Calc.Coeur</span>;
+
+<span class="h">Console</span>.WriteLine(<span class="h">Operations</span>.Additionner(<span class="n">2</span>, <span class="n">40</span>));  <span class="c">// 42</span></code></pre>
+        <pre><code><span class="p">$</span> <span class="k">dotnet build</span>                        <span class="c"># construit les 2 projets</span>
+<span class="p">$</span> <span class="k">dotnet run</span> --project Calc.Cli</code></pre>
+        <p>Note le <code>=&gt;</code> : c'est un <em>expression-bodied member</em>, une écriture concise
+        pour une méthode d'une seule expression. Et note surtout que <code>using Calc.Coeur;</code>
+        importe un <strong>namespace</strong>, pas un fichier.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Prouver que le processus vit</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris une console qui incrémente un compteur statique dans une boucle, depuis
+      <strong>quatre threads en parallèle</strong>, 100 000 fois chacun. Le total devrait être 400 000.
+      Exécute plusieurs fois. Que constates-tu ? Corrige avec <code>Interlocked.Increment</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">static int</span> total = <span class="n">0</span>;
+
+<span class="k">var</span> taches = <span class="h">Enumerable</span>.Range(<span class="n">0</span>, <span class="n">4</span>).Select(_ =&gt; <span class="h">Task</span>.Run(() =&gt;
+{
+    <span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; <span class="n">100_000</span>; i++)
+        total++;                    <span class="c">// PAS atomique : lecture, +1, écriture</span>
+}));
+
+<span class="h">Task</span>.WaitAll(taches.ToArray());
+<span class="h">Console</span>.WriteLine(total);           <span class="c">// 287431... 341902... jamais 400000</span></code></pre>
+        <p><code>total++</code> se décompose en trois opérations machine. Deux threads peuvent lire la
+        même valeur, l'incrémenter chacun, et écrire le même résultat : un incrément est perdu. C'est une
+        <strong>race condition</strong>.</p>
+        <pre><code><span class="k">using</span> <span class="h">System.Threading</span>;
+
+<span class="h">Interlocked</span>.Increment(<span class="k">ref</span> total);    <span class="c">// atomique → toujours 400000</span></code></pre>
+        <p>Ce bug est structurellement impossible en PHP (un processus par requête) et en JavaScript
+        (mono-thread). C'est <em>le</em> réflexe à acquérir en venant du web : en .NET, le parallélisme
+        est réel, et l'état partagé doit être protégé. Le remède le plus fiable reste d'éviter
+        complètement l'état mutable partagé.</p>
+        <p><code>100_000</code> avec des underscores est une facilité de lecture des littéraux
+        numériques, comme en JS moderne.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="index.html"><span class="dir">← Retour</span><span class="lbl">Sommaire</span></a>
+    <a class="next" href="02-csharp-bases.html"><span class="dir">Thème suivant →</span><span class="lbl">02 · C# : syntaxe, types &amp; compilation</span></a>
+  </div>
+
+</div>
+</body>
+</html>

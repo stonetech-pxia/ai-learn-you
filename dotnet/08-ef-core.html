@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · Entity Framework Core — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 08 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 08</span>
+    <h1>Entity Framework Core</h1>
+    <p class="lead">L'ORM officiel de .NET. Si tu connais Doctrine, tu es en terrain connu : suivi
+    d'entités, unité de travail, migrations. Si tu viens d'Eloquent, prépare-toi à un modèle assez
+    différent — et à surveiller le SQL généré.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#installer">Installer &amp; configurer</a></li>
+      <li><a href="#dbcontext">Le DbContext</a></li>
+      <li><a href="#entites">Entités &amp; relations</a></li>
+      <li><a href="#migrations">Migrations</a></li>
+      <li><a href="#requetes">Requêter</a></li>
+      <li><a href="#tracking">Le suivi des entités</a></li>
+      <li><a href="#chargement">Charger les relations</a></li>
+      <li><a href="#ecriture">Écrire &amp; transactions</a></li>
+      <li><a href="#performance">Performance : les cinq pièges</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="installer">Installer &amp; configurer</h2>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet add package</span> Microsoft.EntityFrameworkCore.Sqlite
+<span class="p">$</span> <span class="k">dotnet add package</span> Microsoft.EntityFrameworkCore.Design
+<span class="p">$</span> <span class="k">dotnet tool install</span> --global dotnet-ef
+
+<span class="c"># Autres fournisseurs : .SqlServer, .Cosmos, ou Npgsql.EntityFrameworkCore.PostgreSQL</span></code></pre>
+
+  <pre><code>builder.Services.AddDbContext&lt;<span class="h">BoutiqueContext</span>&gt;(options =&gt;
+    options.UseSqlite(builder.Configuration.GetConnectionString(<span class="o">"Defaut"</span>)));</code></pre>
+
+  <p><code>AddDbContext</code> enregistre le contexte en <strong>Scoped</strong> : une instance par
+  requête HTTP. Ce n'est pas un détail — le DbContext n'est pas thread-safe et accumule de l'état.</p>
+
+  <h2 id="dbcontext">Le DbContext</h2>
+  <p>Il représente une <strong>session</strong> avec la base : une unité de travail plus un cache
+  d'identité.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">BoutiqueContext</span>(<span class="h">DbContextOptions</span>&lt;<span class="h">BoutiqueContext</span>&gt; options)
+    : <span class="h">DbContext</span>(options)
+{
+    <span class="k">public</span> <span class="h">DbSet</span>&lt;<span class="h">Produit</span>&gt; Produits =&gt; Set&lt;<span class="h">Produit</span>&gt;();
+    <span class="k">public</span> <span class="h">DbSet</span>&lt;<span class="h">Commande</span>&gt; Commandes =&gt; Set&lt;<span class="h">Commande</span>&gt;();
+    <span class="k">public</span> <span class="h">DbSet</span>&lt;<span class="h">LigneCommande</span>&gt; Lignes =&gt; Set&lt;<span class="h">LigneCommande</span>&gt;();
+
+    <span class="k">protected override void</span> OnModelCreating(<span class="h">ModelBuilder</span> mb)
+    {
+        mb.Entity&lt;<span class="h">Produit</span>&gt;(e =&gt;
+        {
+            e.HasKey(p =&gt; p.Id);
+            e.Property(p =&gt; p.Nom).IsRequired().HasMaxLength(<span class="n">200</span>);
+            e.Property(p =&gt; p.Prix).HasPrecision(<span class="n">18</span>, <span class="n">2</span>);   <span class="c">// decimal(18,2)</span>
+            e.HasIndex(p =&gt; p.Sku).IsUnique();
+        });
+
+        mb.Entity&lt;<span class="h">Commande</span>&gt;()
+          .HasMany(c =&gt; c.Lignes)
+          .WithOne(l =&gt; l.Commande)
+          .HasForeignKey(l =&gt; l.CommandeId)
+          .OnDelete(<span class="h">DeleteBehavior</span>.Cascade);
+    }
+}</code></pre>
+
+  <div class="danger">
+    <strong><code>HasPrecision(18, 2)</code> sur tout <code>decimal</code>.</strong> Sans configuration
+    explicite, certains fournisseurs mappent <code>decimal</code> sur <code>decimal(18,0)</code> — les
+    centimes sont silencieusement tronqués. EF émet un avertissement ; ne l'ignore pas.
+  </div>
+
+  <h2 id="entites">Entités &amp; relations</h2>
+
+  <pre><code><span class="k">public class</span> <span class="h">Commande</span>
+{
+    <span class="k">public int</span> Id { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public required string</span> Client { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public</span> <span class="h">DateTime</span> CreeLe { <span class="k">get</span>; <span class="k">set</span>; }
+
+    <span class="c">// Propriété de navigation : la collection d'enfants</span>
+    <span class="k">public</span> <span class="h">List</span>&lt;<span class="h">LigneCommande</span>&gt; Lignes { <span class="k">get</span>; <span class="k">set</span>; } = [];
+}
+
+<span class="k">public class</span> <span class="h">LigneCommande</span>
+{
+    <span class="k">public int</span> Id { <span class="k">get</span>; <span class="k">set</span>; }
+
+    <span class="k">public int</span> CommandeId { <span class="k">get</span>; <span class="k">set</span>; }        <span class="c">// clé étrangère explicite</span>
+    <span class="k">public</span> <span class="h">Commande</span> Commande { <span class="k">get</span>; <span class="k">set</span>; } = <span class="k">null</span>!;   <span class="c">// navigation inverse</span>
+
+    <span class="k">public int</span> ProduitId { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public</span> <span class="h">Produit</span> Produit { <span class="k">get</span>; <span class="k">set</span>; } = <span class="k">null</span>!;
+
+    <span class="k">public int</span> Quantite { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public decimal</span> PrixUnitaire { <span class="k">get</span>; <span class="k">set</span>; }
+}</code></pre>
+
+  <p>EF applique des <strong>conventions</strong> : une propriété <code>Id</code> ou
+  <code>&lt;Type&gt;Id</code> devient la clé primaire ; <code>CommandeId</code> plus une navigation
+  <code>Commande</code> forment une clé étrangère. Les conventions couvrent 80 % des cas ;
+  <code>OnModelCreating</code> gère le reste.</p>
+
+  <p>Le <code>= null!</code> sur les navigations obligatoires dit au compilateur « EF la remplira, ne
+  m'avertis pas ». C'est l'un des rares usages légitimes de l'opérateur null-forgiving.</p>
+
+  <h2 id="migrations">Migrations</h2>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet ef</span> migrations add CreationInitiale
+<span class="p">$</span> <span class="k">dotnet ef</span> database update
+
+<span class="p">$</span> <span class="k">dotnet ef</span> migrations list
+<span class="p">$</span> <span class="k">dotnet ef</span> migrations remove              <span class="c"># annule la dernière, si non appliquée</span>
+<span class="p">$</span> <span class="k">dotnet ef</span> database update CreationInitiale   <span class="c"># revient en arrière</span>
+<span class="p">$</span> <span class="k">dotnet ef</span> migrations script            <span class="c"># génère le SQL pour la prod</span></code></pre>
+
+  <p>Une migration est une classe C# versionnée avec ton code, contenant <code>Up()</code> et
+  <code>Down()</code>. EF la génère en comparant ton modèle actuel au <em>snapshot</em> du modèle
+  précédent.</p>
+
+  <div class="warn">
+    <strong>Relis toujours la migration générée.</strong> Renommer une propriété produit souvent un
+    <code>DropColumn</code> + <code>AddColumn</code> — soit une perte de données. Corrige à la main en
+    <code>RenameColumn</code>. La migration est du code : tu peux et tu dois l'éditer.
+  </div>
+
+  <div class="danger">
+    <strong>Jamais <code>Database.Migrate()</code> au démarrage en production.</strong> Avec plusieurs
+    instances qui démarrent en parallèle, deux d'entre elles appliquent la migration simultanément. Et
+    l'application a besoin des droits DDL en permanence. Génère un script SQL
+    (<code>dotnet ef migrations script --idempotent</code>) et applique-le comme une étape de déploiement
+    séparée. <code>EnsureCreated()</code> est réservé aux tests jetables.
+  </div>
+
+  <h2 id="requetes">Requêter</h2>
+  <p>C'est du LINQ (thème 04), mais sur <code>IQueryable</code> : la chaîne est traduite en SQL.</p>
+
+  <pre><code><span class="k">var</span> chers = <span class="k">await</span> db.Produits
+    .Where(p =&gt; p.Prix &gt; <span class="n">100</span>m &amp;&amp; p.Actif)
+    .OrderByDescending(p =&gt; p.Prix)
+    .Take(<span class="n">10</span>)
+    .ToListAsync(ct);
+
+<span class="c">// SELECT * FROM Produits WHERE Prix > 100 AND Actif = 1 ORDER BY Prix DESC LIMIT 10</span></code></pre>
+
+  <p>Les méthodes terminales ont toutes une version asynchrone — utilise-la
+  <strong>systématiquement</strong> : <code>ToListAsync</code>, <code>FirstOrDefaultAsync</code>,
+  <code>SingleOrDefaultAsync</code>, <code>AnyAsync</code>, <code>CountAsync</code>,
+  <code>SumAsync</code>.</p>
+
+  <pre><code><span class="c">// Recherche par clé primaire : regarde d'abord le cache local, sans SQL</span>
+<span class="h">Produit</span>? p = <span class="k">await</span> db.Produits.FindAsync([id], ct);
+
+<span class="c">// Projection : ne charge QUE les colonnes utiles</span>
+<span class="k">var</span> resume = <span class="k">await</span> db.Produits
+    .Select(p =&gt; <span class="k">new</span> <span class="h">ProduitResume</span>(p.Id, p.Nom, p.Prix))
+    .ToListAsync(ct);
+
+<span class="c">// SELECT Id, Nom, Prix FROM Produits    ← pas SELECT *</span></code></pre>
+
+  <div class="tip">
+    <strong>Projette dès que tu peux.</strong> Retourner un DTO au lieu de l'entité réduit les colonnes
+    lues, désactive le suivi automatiquement, et empêche d'exposer accidentellement un champ interne
+    dans ton API. C'est l'optimisation la plus rentable d'EF Core.
+  </div>
+
+  <h2 id="tracking">Le suivi des entités (change tracking)</h2>
+  <p>Par défaut, toute entité chargée est <strong>suivie</strong> : le contexte en garde un instantané et
+  détecte les modifications.</p>
+
+  <pre><code><span class="k">var</span> p = <span class="k">await</span> db.Produits.FirstAsync(x =&gt; x.Id == <span class="n">1</span>, ct);
+p.Prix = <span class="n">59.90</span>m;                 <span class="c">// aucun appel à Update() nécessaire</span>
+<span class="k">await</span> db.SaveChangesAsync(ct);     <span class="c">// EF détecte le changement → UPDATE ciblé</span>
+
+<span class="c">// UPDATE Produits SET Prix = 59.90 WHERE Id = 1</span></code></pre>
+
+  <p>Ce suivi coûte de la mémoire et du temps. Pour une lecture pure, désactive-le :</p>
+
+  <pre><code><span class="k">var</span> liste = <span class="k">await</span> db.Produits
+    .AsNoTracking()                <span class="c">// ~2× plus rapide sur de gros volumes</span>
+    .ToListAsync(ct);</code></pre>
+
+  <p>Le contexte agit aussi comme un <strong>cache d'identité</strong> : deux requêtes qui chargent la
+  ligne 1 retournent le <em>même objet</em> C#.</p>
+
+  <pre><code><span class="k">var</span> a = <span class="k">await</span> db.Produits.FirstAsync(x =&gt; x.Id == <span class="n">1</span>);
+<span class="k">var</span> b = <span class="k">await</span> db.Produits.FirstAsync(x =&gt; x.Id == <span class="n">1</span>);
+<span class="h">Console</span>.WriteLine(<span class="h">ReferenceEquals</span>(a, b));   <span class="c">// True</span></code></pre>
+
+  <div class="php">
+    <strong>Face à Eloquent.</strong> Eloquent est un <em>Active Record</em> : <code>$produit->save()</code>
+    écrit immédiatement. EF est un <em>Data Mapper</em> avec unité de travail : tu modifies des objets en
+    mémoire, et <code>SaveChangesAsync()</code> écrit tout d'un coup, dans une transaction implicite. Si
+    tu viens de Doctrine, c'est exactement <code>persist()</code> + <code>flush()</code>.
+  </div>
+
+  <h2 id="chargement">Charger les relations</h2>
+
+  <pre><code><span class="c">// ❌ Lazy loading désactivé par défaut → Lignes est vide, pas null</span>
+<span class="k">var</span> cmd = <span class="k">await</span> db.Commandes.FirstAsync(c =&gt; c.Id == <span class="n">1</span>);
+<span class="h">Console</span>.WriteLine(cmd.Lignes.Count);   <span class="c">// 0 — silencieusement faux !</span>
+
+<span class="c">// ✅ Eager loading : une seule requête avec JOIN</span>
+<span class="k">var</span> cmd = <span class="k">await</span> db.Commandes
+    .Include(c =&gt; c.Lignes)
+        .ThenInclude(l =&gt; l.Produit)
+    .FirstAsync(c =&gt; c.Id == <span class="n">1</span>, ct);</code></pre>
+
+  <p>Sur des collections multiples, un seul JOIN produit une explosion cartésienne (une commande de 10
+  lignes avec 5 paiements = 50 lignes retournées). Demande à EF de découper :</p>
+
+  <pre><code><span class="k">var</span> cmds = <span class="k">await</span> db.Commandes
+    .Include(c =&gt; c.Lignes)
+    .Include(c =&gt; c.Paiements)
+    .AsSplitQuery()          <span class="c">// 3 requêtes SQL au lieu d'un JOIN massif</span>
+    .ToListAsync(ct);</code></pre>
+
+  <div class="danger">
+    <strong>Le problème N+1.</strong> Le plus classique de tous les bugs d'ORM :
+    <pre style="margin-bottom:0"><code><span class="k">var</span> commandes = <span class="k">await</span> db.Commandes.ToListAsync();   <span class="c">// 1 requête</span>
+<span class="k">foreach</span> (<span class="k">var</span> c <span class="k">in</span> commandes)
+    <span class="h">Console</span>.WriteLine(c.Lignes.Count);           <span class="c">// N requêtes (si lazy activé)</span></code></pre>
+    Avec le lazy loading désactivé, EF ne fait <em>pas</em> les N requêtes — il retourne une collection
+    vide. C'est pire : le bug est silencieux au lieu d'être lent. Utilise <code>Include</code>, ou
+    projette.
+  </div>
+
+  <h2 id="ecriture">Écrire &amp; transactions</h2>
+
+  <pre><code><span class="c">// Créer</span>
+<span class="k">var</span> p = <span class="k">new</span> <span class="h">Produit</span> { Nom = <span class="o">"Clavier"</span>, Prix = <span class="n">49.90</span>m };
+db.Produits.Add(p);
+<span class="k">await</span> db.SaveChangesAsync(ct);
+<span class="h">Console</span>.WriteLine(p.Id);       <span class="c">// EF a rempli la clé générée</span>
+
+<span class="c">// Modifier : charger, muter, sauver</span>
+<span class="k">var</span> existant = <span class="k">await</span> db.Produits.FindAsync([id], ct);
+existant!.Prix = <span class="n">39.90</span>m;
+<span class="k">await</span> db.SaveChangesAsync(ct);
+
+<span class="c">// Supprimer</span>
+db.Produits.Remove(existant);
+<span class="k">await</span> db.SaveChangesAsync(ct);</code></pre>
+
+  <p>Pour des opérations en masse, EF 7+ propose des commandes SQL directes, sans charger les
+  entités :</p>
+
+  <pre><code><span class="k">await</span> db.Produits
+    .Where(p =&gt; p.Stock == <span class="n">0</span>)
+    .ExecuteDeleteAsync(ct);        <span class="c">// DELETE FROM Produits WHERE Stock = 0</span>
+
+<span class="k">await</span> db.Produits
+    .Where(p =&gt; p.CategorieId == <span class="n">3</span>)
+    .ExecuteUpdateAsync(s =&gt; s.SetProperty(p =&gt; p.Prix, p =&gt; p.Prix * <span class="n">1.1</span>m), ct);</code></pre>
+
+  <p><code>SaveChangesAsync</code> enveloppe déjà tout dans une transaction. Une transaction explicite
+  n'est nécessaire que pour englober plusieurs appels :</p>
+
+  <pre><code><span class="k">await using var</span> tx = <span class="k">await</span> db.Database.BeginTransactionAsync(ct);
+<span class="k">try</span>
+{
+    db.Commandes.Add(commande);
+    <span class="k">await</span> db.SaveChangesAsync(ct);
+
+    <span class="k">await</span> _stock.DecrementerAsync(commande, ct);   <span class="c">// autre SaveChanges</span>
+
+    <span class="k">await</span> tx.CommitAsync(ct);
+}
+<span class="k">catch</span>
+{
+    <span class="k">await</span> tx.RollbackAsync(ct);
+    <span class="k">throw</span>;
+}</code></pre>
+
+  <h3>Concurrence optimiste</h3>
+  <p>Deux utilisateurs modifient le même produit. Sans protection, le second écrase le premier
+  silencieusement.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">Produit</span>
+{
+    <span class="c">// Colonne de version : incrémentée par la base à chaque UPDATE</span>
+    [<span class="h">Timestamp</span>]
+    <span class="k">public byte</span>[] Version { <span class="k">get</span>; <span class="k">set</span>; } = [];
+}</code></pre>
+
+  <pre><code><span class="k">try</span>
+{
+    <span class="k">await</span> db.SaveChangesAsync(ct);
+}
+<span class="k">catch</span> (<span class="h">DbUpdateConcurrencyException</span>)
+{
+    <span class="c">// UPDATE ... WHERE Id = 1 AND Version = @ancienne  → 0 ligne affectée</span>
+    <span class="k">return</span> <span class="h">Results</span>.Conflict(<span class="o">"Le produit a été modifié entre-temps."</span>);
+}</code></pre>
+
+  <h2 id="performance">Performance : les cinq pièges</h2>
+
+  <h3>1. <code>ToList()</code> trop tôt</h3>
+  <pre><code>db.Produits.<span class="k">ToList</span>().Where(p =&gt; p.Prix &gt; <span class="n">100</span>);   <span class="c">// charge TOUTE la table</span>
+db.Produits.Where(p =&gt; p.Prix &gt; <span class="n">100</span>).<span class="k">ToList</span>();   <span class="c">// filtre en SQL</span></code></pre>
+
+  <h3>2. Oublier <code>AsNoTracking</code> en lecture</h3>
+  <p>Sur 10 000 lignes lues pour affichage, le suivi double la mémoire et le temps.</p>
+
+  <h3>3. Charger des entités pour compter</h3>
+  <pre><code>db.Produits.ToList().Count;              <span class="c">// SELECT * … puis compte en C#</span>
+<span class="k">await</span> db.Produits.CountAsync(ct);         <span class="c">// SELECT COUNT(*)</span>
+<span class="k">await</span> db.Produits.AnyAsync(p =&gt; ..., ct); <span class="c">// meilleur encore pour "existe ?"</span></code></pre>
+
+  <h3>4. Appeler une méthode C# dans un <code>Where</code></h3>
+  <pre><code>db.Produits.Where(p =&gt; MonCalcul(p.Prix) &gt; <span class="n">10</span>);   <span class="c">// EF ne sait pas traduire</span>
+<span class="c">// → InvalidOperationException, ou (pire, dans du vieux code) évaluation côté client</span></code></pre>
+
+  <h3>5. Ne pas voir le SQL généré</h3>
+  <pre><code><span class="c">// appsettings.Development.json</span>
+<span class="o">"Logging"</span>: { <span class="o">"LogLevel"</span>: {
+  <span class="o">"Microsoft.EntityFrameworkCore.Database.Command"</span>: <span class="o">"Information"</span>
+}}</code></pre>
+  <p>Ou ponctuellement : <code>Console.WriteLine(requete.ToQueryString());</code></p>
+
+  <div class="tip">
+    <strong>À retenir.</strong> DbContext = Scoped, session courte, non thread-safe. Projette en DTO,
+    <code>AsNoTracking</code> en lecture. <code>Include</code> explicite, jamais de lazy loading.
+    Migrations relues à la main, appliquées par script hors du démarrage. Et regarde le SQL
+    généré — c'est le seul moyen de savoir ce que fait vraiment ton code.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Projet console + SQLite : <code>dotnet new console -o EfLab</code>, puis les paquets
+    <code>Microsoft.EntityFrameworkCore.Sqlite</code> et <code>.Design</code>.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Premier contexte, première migration</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Modélise <code>Auteur(Id, Nom)</code> et <code>Livre(Id, Titre, Annee, AuteurId)</code> avec une
+      relation un-à-plusieurs. Crée la migration, applique-la, insère deux auteurs et trois livres, puis
+      relis tout.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">Auteur</span>
+{
+    <span class="k">public int</span> Id { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public required string</span> Nom { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public</span> <span class="h">List</span>&lt;<span class="h">Livre</span>&gt; Livres { <span class="k">get</span>; <span class="k">set</span>; } = [];
+}
+
+<span class="k">public class</span> <span class="h">Livre</span>
+{
+    <span class="k">public int</span> Id { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public required string</span> Titre { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public int</span> Annee { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public int</span> AuteurId { <span class="k">get</span>; <span class="k">set</span>; }
+    <span class="k">public</span> <span class="h">Auteur</span> Auteur { <span class="k">get</span>; <span class="k">set</span>; } = <span class="k">null</span>!;
+}
+
+<span class="k">public class</span> <span class="h">BiblioContext</span> : <span class="h">DbContext</span>
+{
+    <span class="k">public</span> <span class="h">DbSet</span>&lt;<span class="h">Auteur</span>&gt; Auteurs =&gt; Set&lt;<span class="h">Auteur</span>&gt;();
+    <span class="k">public</span> <span class="h">DbSet</span>&lt;<span class="h">Livre</span>&gt; Livres =&gt; Set&lt;<span class="h">Livre</span>&gt;();
+
+    <span class="k">protected override void</span> OnConfiguring(<span class="h">DbContextOptionsBuilder</span> o)
+        =&gt; o.UseSqlite(<span class="o">"Data Source=biblio.db"</span>);
+}</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">dotnet ef</span> migrations add Initial
+<span class="p">$</span> <span class="k">dotnet ef</span> database update</code></pre>
+        <pre><code><span class="k">using var</span> db = <span class="k">new</span> <span class="h">BiblioContext</span>();
+
+<span class="k">var</span> hugo = <span class="k">new</span> <span class="h">Auteur</span> { Nom = <span class="o">"Victor Hugo"</span> };
+hugo.Livres.Add(<span class="k">new</span> <span class="h">Livre</span> { Titre = <span class="o">"Les Misérables"</span>, Annee = <span class="n">1862</span> });
+hugo.Livres.Add(<span class="k">new</span> <span class="h">Livre</span> { Titre = <span class="o">"Notre-Dame de Paris"</span>, Annee = <span class="n">1831</span> });
+
+db.Auteurs.Add(hugo);            <span class="c">// les livres suivent, par graphe</span>
+<span class="k">await</span> db.SaveChangesAsync();
+
+<span class="k">var</span> auteurs = <span class="k">await</span> db.Auteurs.Include(a =&gt; a.Livres).ToListAsync();
+<span class="k">foreach</span> (<span class="k">var</span> a <span class="k">in</span> auteurs)
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{a.Nom} : {a.Livres.Count} livre(s)"</span>);</code></pre>
+        <p>Note qu'on n'a jamais assigné <code>AuteurId</code> sur les livres. EF parcourt le graphe
+        d'objets attaché, comprend la relation et remplit les clés étrangères après avoir inséré
+        l'auteur. C'est tout l'intérêt de l'unité de travail.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Voir le SQL, et le corriger</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Active le log SQL. Exécute
+      <code>db.Livres.ToList().Where(l =&gt; l.Annee &lt; 1850).Count()</code> puis la version correcte.
+      Compare le SQL généré et le nombre de lignes transférées.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">protected override void</span> OnConfiguring(<span class="h">DbContextOptionsBuilder</span> o)
+    =&gt; o.UseSqlite(<span class="o">"Data Source=biblio.db"</span>)
+        .LogTo(<span class="h">Console</span>.WriteLine, <span class="h">LogLevel</span>.Information);</code></pre>
+        <p>Version naïve :</p>
+        <pre><code><span class="k">int</span> n = db.Livres.ToList().Where(l =&gt; l.Annee &lt; <span class="n">1850</span>).Count();
+<span class="c">// SELECT "l"."Id", "l"."Annee", "l"."AuteurId", "l"."Titre" FROM "Livres" AS "l"</span>
+<span class="c">// → toutes les lignes transférées, filtrées et comptées en mémoire</span></code></pre>
+        <p>Version correcte :</p>
+        <pre><code><span class="k">int</span> n = <span class="k">await</span> db.Livres.CountAsync(l =&gt; l.Annee &lt; <span class="n">1850</span>);
+<span class="c">// SELECT COUNT(*) FROM "Livres" AS "l" WHERE "l"."Annee" &lt; 1850</span>
+<span class="c">// → un seul entier transféré</span></code></pre>
+        <p>Sur trois livres, la différence est invisible. Sur une table de deux millions de lignes, la
+        première version transfère plusieurs centaines de mégaoctets sur le réseau, les matérialise en
+        objets C# suivis par le contexte, puis en jette 99 %. C'est le genre de code qui passe tous les
+        tests en développement et met la production à genoux.</p>
+        <p>Le réflexe : <code>ToQueryString()</code> sur toute requête non triviale avant de la
+        commiter.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Reproduire le N+1</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Charge tous les auteurs sans <code>Include</code>, puis affiche le nombre de livres de chacun.
+      Que vaut <code>a.Livres.Count</code> ? Corrige de trois façons : <code>Include</code>, projection,
+      et requête séparée avec <code>GroupBy</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> auteurs = <span class="k">await</span> db.Auteurs.ToListAsync();
+<span class="k">foreach</span> (<span class="k">var</span> a <span class="k">in</span> auteurs)
+    <span class="h">Console</span>.WriteLine(a.Livres.Count);   <span class="c">// 0 pour tout le monde !</span></code></pre>
+        <p>Le lazy loading étant désactivé par défaut, <code>Livres</code> reste la liste vide
+        initialisée dans la classe. Ce n'est pas un N+1 : c'est <strong>un bug silencieux de
+        données</strong>, ce qui est plus dangereux qu'un problème de performance. Si l'affichage montre
+        « 0 livre » et que personne ne vérifie, ça part en production.</p>
+        <p><strong>Correction 1 — Include :</strong></p>
+        <pre><code><span class="k">var</span> auteurs = <span class="k">await</span> db.Auteurs.Include(a =&gt; a.Livres).ToListAsync();
+<span class="c">// SELECT ... FROM Auteurs LEFT JOIN Livres ON ...   (1 requête)</span></code></pre>
+        <p><strong>Correction 2 — projection (la meilleure ici) :</strong></p>
+        <pre><code><span class="k">var</span> stats = <span class="k">await</span> db.Auteurs
+    .Select(a =&gt; <span class="k">new</span> { a.Nom, Nombre = a.Livres.Count })
+    .ToListAsync();
+<span class="c">// SELECT a.Nom, (SELECT COUNT(*) FROM Livres WHERE AuteurId = a.Id) FROM Auteurs</span></code></pre>
+        <p>On ne transfère que ce dont on a besoin : un nom et un entier. Les livres ne quittent jamais
+        la base. C'est plus rapide que <code>Include</code>, qui rapatrie chaque livre entier pour les
+        compter côté client.</p>
+        <p><strong>Correction 3 — GroupBy :</strong></p>
+        <pre><code><span class="k">var</span> comptes = <span class="k">await</span> db.Livres
+    .GroupBy(l =&gt; l.AuteurId)
+    .Select(g =&gt; <span class="k">new</span> { AuteurId = g.Key, Nombre = g.Count() })
+    .ToListAsync();
+<span class="c">// SELECT AuteurId, COUNT(*) FROM Livres GROUP BY AuteurId</span></code></pre>
+        <p>Attention : cette version omet les auteurs sans aucun livre, là où la projection les compte à
+        zéro. Le choix dépend de ce que tu veux afficher — et c'est typiquement le genre de nuance qu'un
+        ORM cache jusqu'à ce que tu regardes le SQL.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Mesurer le coût du tracking</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Insère 50 000 livres. Chronomètre la lecture complète avec et sans
+      <code>AsNoTracking()</code>. Mesure aussi la mémoire avec <code>GC.GetTotalMemory(true)</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// Insertion en lot</span>
+<span class="k">var</span> livres = <span class="h">Enumerable</span>.Range(<span class="n">1</span>, <span class="n">50_000</span>)
+    .Select(i =&gt; <span class="k">new</span> <span class="h">Livre</span> { Titre = <span class="o">$"Livre {i}"</span>, Annee = <span class="n">1900</span> + i % <span class="n">120</span>, AuteurId = <span class="n">1</span> });
+
+db.Livres.AddRange(livres);
+<span class="k">await</span> db.SaveChangesAsync();</code></pre>
+        <pre><code><span class="k">void</span> Mesurer(<span class="k">string</span> nom, <span class="h">Func</span>&lt;<span class="h">List</span>&lt;<span class="h">Livre</span>&gt;&gt; charger)
+{
+    <span class="k">using var</span> ctx = <span class="k">new</span> <span class="h">BiblioContext</span>();          <span class="c">// contexte neuf : cache vide</span>
+    <span class="k">long</span> avant = <span class="h">GC</span>.GetTotalMemory(<span class="k">true</span>);
+    <span class="k">var</span> chrono = <span class="h">Stopwatch</span>.StartNew();
+
+    <span class="k">var</span> res = charger();
+
+    chrono.Stop();
+    <span class="k">long</span> apres = <span class="h">GC</span>.GetTotalMemory(<span class="k">false</span>);
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{nom,-14} {chrono.ElapsedMilliseconds,5} ms  "</span> +
+                      <span class="o">$"{(apres - avant) / 1024 / 1024,4} Mo"</span>);
+}
+
+Mesurer(<span class="o">"Avec tracking"</span>, () =&gt; <span class="k">new</span> <span class="h">BiblioContext</span>().Livres.ToList());
+Mesurer(<span class="o">"AsNoTracking"</span>,  () =&gt; <span class="k">new</span> <span class="h">BiblioContext</span>().Livres.AsNoTracking().ToList());
+
+<span class="c">// Avec tracking     412 ms    38 Mo</span>
+<span class="c">// AsNoTracking      181 ms    14 Mo</span></code></pre>
+        <p>Le suivi construit, pour chaque entité, une entrée dans le <code>ChangeTracker</code> avec un
+        instantané de toutes ses valeurs d'origine — c'est ce qui permet à <code>SaveChanges</code> de
+        savoir quoi mettre à jour. Sur 50 000 entités lues pour être affichées et jetées, c'est
+        entièrement du gaspillage.</p>
+        <p>D'où la règle : <code>AsNoTracking()</code> sur toute requête de lecture pure. Tu peux même en
+        faire le défaut global du contexte :</p>
+        <pre><code>o.UseQueryTrackingBehavior(<span class="h">QueryTrackingBehavior</span>.NoTracking);
+<span class="c">// et demander explicitement .AsTracking() quand on veut modifier</span></code></pre>
+        <p>Une projection en DTO serait encore plus économe : pas d'entité du tout, seulement les colonnes
+        demandées.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Concurrence optimiste sur un stock</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Un <code>Produit</code> a un <code>Stock</code>. Deux contextes chargent le même produit,
+      décrémentent le stock, et sauvent. Montre la perte de mise à jour. Corrige avec un jeton de
+      concurrence, puis avec <code>ExecuteUpdateAsync</code>. Compare les deux approches.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p><strong>Le bug (lost update) :</strong></p>
+        <pre><code><span class="k">using var</span> ctx1 = <span class="k">new</span> <span class="h">BiblioContext</span>();
+<span class="k">using var</span> ctx2 = <span class="k">new</span> <span class="h">BiblioContext</span>();
+
+<span class="k">var</span> p1 = <span class="k">await</span> ctx1.Produits.FirstAsync(p =&gt; p.Id == <span class="n">1</span>);   <span class="c">// Stock = 10</span>
+<span class="k">var</span> p2 = <span class="k">await</span> ctx2.Produits.FirstAsync(p =&gt; p.Id == <span class="n">1</span>);   <span class="c">// Stock = 10</span>
+
+p1.Stock -= <span class="n">1</span>;   <span class="k">await</span> ctx1.SaveChangesAsync();   <span class="c">// UPDATE ... SET Stock = 9</span>
+p2.Stock -= <span class="n">1</span>;   <span class="k">await</span> ctx2.SaveChangesAsync();   <span class="c">// UPDATE ... SET Stock = 9  ← écrase !</span>
+
+<span class="c">// Stock final : 9. Deux ventes, une seule décrémentation.</span></code></pre>
+        <p><strong>Correction 1 — jeton de concurrence.</strong> Avec SQLite, pas de
+        <code>rowversion</code> natif : on utilise <code>IsConcurrencyToken()</code> sur une propriété
+        existante.</p>
+        <pre><code>mb.Entity&lt;<span class="h">Produit</span>&gt;().Property(p =&gt; p.Stock).IsConcurrencyToken();</code></pre>
+        <pre><code><span class="c">// UPDATE Produits SET Stock = 9 WHERE Id = 1 AND Stock = 10</span>
+<span class="c">// Le 2e UPDATE affecte 0 ligne → EF lève DbUpdateConcurrencyException</span>
+
+<span class="k">try</span> { <span class="k">await</span> ctx2.SaveChangesAsync(); }
+<span class="k">catch</span> (<span class="h">DbUpdateConcurrencyException</span>)
+{
+    <span class="c">// Recharger les valeurs de la base et rejouer, ou remonter un 409 au client</span>
+    <span class="k">await</span> ctx2.Entry(p2).ReloadAsync();
+    <span class="k">if</span> (p2.Stock &gt; <span class="n">0</span>) { p2.Stock -= <span class="n">1</span>; <span class="k">await</span> ctx2.SaveChangesAsync(); }
+    <span class="k">else</span> <span class="k">throw new</span> <span class="h">StockEpuiseException</span>();
+}</code></pre>
+        <p><strong>Correction 2 — décrémentation atomique en base :</strong></p>
+        <pre><code><span class="k">int</span> lignes = <span class="k">await</span> db.Produits
+    .Where(p =&gt; p.Id == id &amp;&amp; p.Stock &gt; <span class="n">0</span>)
+    .ExecuteUpdateAsync(s =&gt; s.SetProperty(p =&gt; p.Stock, p =&gt; p.Stock - <span class="n">1</span>), ct);
+
+<span class="k">if</span> (lignes == <span class="n">0</span>) <span class="k">throw new</span> <span class="h">StockEpuiseException</span>();
+<span class="c">// UPDATE Produits SET Stock = Stock - 1 WHERE Id = @id AND Stock &gt; 0</span></code></pre>
+        <p>La comparaison est instructive. La deuxième approche ne lit jamais la valeur : elle laisse la
+        base faire <code>Stock = Stock - 1</code> de façon atomique, avec le <code>WHERE Stock > 0</code>
+        comme garde. Une seule requête, aucun conflit possible, aucune boucle de retry. C'est presque
+        toujours la bonne réponse pour un compteur.</p>
+        <p>Le jeton de concurrence reste indispensable dès que la nouvelle valeur dépend d'une logique
+        métier que la base ne peut pas exprimer — recalculer un prix, valider une transition d'état. Il
+        détecte le conflit et te laisse décider : rejouer, fusionner, ou renvoyer un <code>409
+        Conflict</code> et laisser l'utilisateur trancher. Le pire choix est de ne rien faire : une perte
+        de mise à jour ne laisse aucune trace dans les logs.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="07-di-config-logging.html"><span class="dir">← Thème précédent</span><span class="lbl">07 · DI, config &amp; logging</span></a>
+    <a class="next" href="09-tests.html"><span class="dir">Thème suivant →</span><span class="lbl">09 · Tests automatisés</span></a>
+  </div>
+
+</div>
+</body>
+</html>

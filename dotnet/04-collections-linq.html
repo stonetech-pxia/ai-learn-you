@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Collections &amp; LINQ — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 04 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 04</span>
+    <h1>Collections &amp; LINQ</h1>
+    <p class="lead">LINQ est la fonctionnalité la plus élégante de C#. C'est <code>array_map</code> et
+    les méthodes de tableau JS, en typé, en composable, en paresseux — et la même syntaxe interroge une
+    base de données. Mais la paresse a des pièges.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#collections">Choisir sa collection</a></li>
+      <li><a href="#ienumerable">L'abstraction <code>IEnumerable&lt;T&gt;</code></a></li>
+      <li><a href="#linq-base">LINQ : les opérateurs essentiels</a></li>
+      <li><a href="#agregation">Agrégation &amp; regroupement</a></li>
+      <li><a href="#paresse">L'évaluation paresseuse</a></li>
+      <li><a href="#pieges">Les pièges classiques</a></li>
+      <li><a href="#iqueryable">IQueryable : LINQ vers SQL</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="collections">Choisir sa collection</h2>
+  <p>PHP n'a qu'un seul type de tableau, qui fait tout. JavaScript en a deux (Array, Map). C# en a une
+  dizaine, chacune avec des garanties de performance précises. Voici celles qui couvrent 95 % des
+  besoins :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Type</th><th>Usage</th><th>Accès</th><th>Ajout</th><th>Recherche</th></tr></thead>
+    <tbody>
+      <tr><td><code>T[]</code> (tableau)</td><td>Taille fixe connue</td><td>O(1)</td><td>—</td><td>O(n)</td></tr>
+      <tr><td><code>List&lt;T&gt;</code></td><td><strong>Le défaut.</strong> Liste ordonnée redimensionnable</td><td>O(1)</td><td>O(1)*</td><td>O(n)</td></tr>
+      <tr><td><code>Dictionary&lt;K,V&gt;</code></td><td>Association clé → valeur</td><td>O(1)</td><td>O(1)*</td><td>O(1)</td></tr>
+      <tr><td><code>HashSet&lt;T&gt;</code></td><td>Ensemble sans doublon</td><td>—</td><td>O(1)*</td><td>O(1)</td></tr>
+      <tr><td><code>Queue&lt;T&gt;</code></td><td>FIFO (file d'attente)</td><td>—</td><td>O(1)</td><td>—</td></tr>
+      <tr><td><code>Stack&lt;T&gt;</code></td><td>LIFO (pile)</td><td>—</td><td>O(1)</td><td>—</td></tr>
+      <tr><td><code>ConcurrentDictionary&lt;K,V&gt;</code></td><td>Dictionnaire multithread</td><td>O(1)</td><td>O(1)*</td><td>O(1)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="font-size:0.88rem;color:var(--text-dim)">* amorti — un redimensionnement occasionnel coûte O(n)</p>
+
+  <pre><code><span class="c">// Initialisation par collection expression (C# 12)</span>
+<span class="h">List</span>&lt;<span class="k">string</span>&gt; villes = [<span class="o">"Paris"</span>, <span class="o">"Lyon"</span>, <span class="o">"Nice"</span>];
+<span class="k">int</span>[] nombres = [<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>];
+
+<span class="k">var</span> ages = <span class="k">new</span> <span class="h">Dictionary</span>&lt;<span class="k">string</span>, <span class="k">int</span>&gt;
+{
+    [<span class="o">"Nora"</span>] = <span class="n">32</span>,
+    [<span class="o">"Alice"</span>] = <span class="n">28</span>
+};
+
+<span class="k">var</span> uniques = <span class="k">new</span> <span class="h">HashSet</span>&lt;<span class="k">int</span>&gt; { <span class="n">1</span>, <span class="n">2</span>, <span class="n">2</span>, <span class="n">3</span> };   <span class="c">// Count == 3</span></code></pre>
+
+  <p>Accéder à un dictionnaire sans risque d'exception :</p>
+
+  <pre><code><span class="k">int</span> age = ages[<span class="o">"Bob"</span>];                          <span class="c">// KeyNotFoundException !</span>
+
+<span class="k">if</span> (ages.TryGetValue(<span class="o">"Bob"</span>, <span class="k">out int</span> trouve))     <span class="c">// idiome standard</span>
+    <span class="h">Console</span>.WriteLine(trouve);
+
+<span class="k">int</span> sûr = ages.GetValueOrDefault(<span class="o">"Bob"</span>, <span class="n">-1</span>);     <span class="c">// valeur par défaut</span></code></pre>
+
+  <div class="php">
+    <strong>Face à PHP.</strong> <code>$tab = []</code> en PHP est simultanément une liste, une table de
+    hachage et une pile. Cette polyvalence a un coût : tu ne sais jamais le coût d'une opération. En C#,
+    choisir <code>Dictionary</code> plutôt que <code>List</code> pour une recherche par clé transforme un
+    O(n) en O(1). Sur 100 000 éléments, c'est la différence entre 50 ms et 0,001 ms.
+  </div>
+
+  <h2 id="ienumerable">L'abstraction <code>IEnumerable&lt;T&gt;</code></h2>
+  <p>Toutes ces collections implémentent <code>IEnumerable&lt;T&gt;</code>, l'interface la plus
+  importante de .NET. Son contrat est minimal : « je sais produire des éléments, un par un ».</p>
+
+  <pre><code><span class="k">public interface</span> <span class="h">IEnumerable</span>&lt;<span class="k">out</span> <span class="h">T</span>&gt;
+{
+    <span class="h">IEnumerator</span>&lt;<span class="h">T</span>&gt; GetEnumerator();   <span class="c">// → MoveNext() + Current</span>
+}</code></pre>
+
+  <p>C'est <em>tout</em>. Pas de <code>Count</code>, pas d'indexeur. Un <code>IEnumerable</code> peut
+  être infini, ou lire un fichier de 40 Go ligne par ligne sans jamais le charger en mémoire.</p>
+
+  <p>Tu peux en produire un toi-même avec <code>yield return</code> — l'équivalent des générateurs PHP
+  et des fonctions <code>function*</code> en JS :</p>
+
+  <pre><code><span class="k">public static</span> <span class="h">IEnumerable</span>&lt;<span class="k">int</span>&gt; Fibonacci()
+{
+    <span class="k">int</span> a = <span class="n">0</span>, b = <span class="n">1</span>;
+    <span class="k">while</span> (<span class="k">true</span>)                     <span class="c">// suite infinie !</span>
+    {
+        <span class="k">yield return</span> a;
+        (a, b) = (b, a + b);           <span class="c">// déconstruction de tuple</span>
+    }
+}
+
+<span class="k">foreach</span> (<span class="k">var</span> n <span class="k">in</span> Fibonacci().Take(<span class="n">10</span>))
+    <span class="h">Console</span>.Write(<span class="o">$"{n} "</span>);        <span class="c">// 0 1 1 2 3 5 8 13 21 34</span></code></pre>
+
+  <p>Le corps de la méthode ne s'exécute <strong>que</strong> pendant l'itération, et il se met en pause
+  à chaque <code>yield return</code>. Sans cela, <code>Fibonacci()</code> boucherait à l'infini.</p>
+
+  <div class="tip">
+    <strong>La règle de signature.</strong> Un paramètre de méthode se déclare
+    <code>IEnumerable&lt;T&gt;</code> (accepte tout). Une valeur de retour publique se déclare plutôt
+    <code>IReadOnlyList&lt;T&gt;</code> ou <code>List&lt;T&gt;</code> si l'appelant a besoin de compter ou
+    d'indexer. Retourner <code>IEnumerable&lt;T&gt;</code> expose l'appelant au risque de double
+    énumération (voir plus bas).
+  </div>
+
+  <h2 id="linq-base">LINQ : les opérateurs essentiels</h2>
+  <p>LINQ est un ensemble de <strong>méthodes d'extension sur <code>IEnumerable&lt;T&gt;</code></strong>
+  (souviens-toi du thème 03 : c'est exactement le mécanisme que tu as réimplémenté). Elles vivent dans
+  <code>System.Linq</code>, importé automatiquement par <code>ImplicitUsings</code>.</p>
+
+  <pre><code><span class="k">record</span> <span class="h">Employe</span>(<span class="k">string</span> Nom, <span class="k">string</span> Service, <span class="k">decimal</span> Salaire, <span class="k">int</span> Age);
+
+<span class="h">List</span>&lt;<span class="h">Employe</span>&gt; equipe =
+[
+    <span class="k">new</span>(<span class="o">"Alice"</span>,  <span class="o">"Dev"</span>,     <span class="n">52000</span>m, <span class="n">30</span>),
+    <span class="k">new</span>(<span class="o">"Bob"</span>,    <span class="o">"Dev"</span>,     <span class="n">61000</span>m, <span class="n">41</span>),
+    <span class="k">new</span>(<span class="o">"Chloé"</span>,  <span class="o">"Design"</span>,  <span class="n">48000</span>m, <span class="n">27</span>),
+    <span class="k">new</span>(<span class="o">"David"</span>,  <span class="o">"Dev"</span>,     <span class="n">45000</span>m, <span class="n">24</span>),
+];</code></pre>
+
+  <div class="table-scroll">
+  <table class="rosetta">
+    <thead><tr><th>LINQ</th><th>JavaScript</th><th>PHP</th></tr></thead>
+    <tbody>
+      <tr><td><code>.Where(x =&gt; ...)</code></td><td><code>.filter()</code></td><td><code>array_filter()</code></td></tr>
+      <tr><td><code>.Select(x =&gt; ...)</code></td><td><code>.map()</code></td><td><code>array_map()</code></td></tr>
+      <tr><td><code>.Aggregate(...)</code></td><td><code>.reduce()</code></td><td><code>array_reduce()</code></td></tr>
+      <tr><td><code>.Any(x =&gt; ...)</code></td><td><code>.some()</code></td><td>—</td></tr>
+      <tr><td><code>.All(x =&gt; ...)</code></td><td><code>.every()</code></td><td>—</td></tr>
+      <tr><td><code>.FirstOrDefault(...)</code></td><td><code>.find()</code></td><td>—</td></tr>
+      <tr><td><code>.OrderBy(...)</code></td><td><code>.sort()</code></td><td><code>usort()</code></td></tr>
+      <tr><td><code>.SelectMany(...)</code></td><td><code>.flatMap()</code></td><td>—</td></tr>
+      <tr><td><code>.GroupBy(...)</code></td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c">// Filtrer + trier + projeter</span>
+<span class="k">var</span> devsParSalaire = equipe
+    .Where(e =&gt; e.Service == <span class="o">"Dev"</span>)
+    .OrderByDescending(e =&gt; e.Salaire)
+    .ThenBy(e =&gt; e.Nom)                       <span class="c">// tri secondaire</span>
+    .Select(e =&gt; <span class="o">$"{e.Nom} : {e.Salaire:C0}"</span>)
+    .ToList();
+
+<span class="c">// Bob : 61 000 € / Alice : 52 000 € / David : 45 000 €</span></code></pre>
+
+  <p>Les opérateurs qui <strong>retournent un seul élément</strong> demandent de la vigilance :</p>
+
+  <pre><code>equipe.First()                     <span class="c">// 1er élément — exception si vide</span>
+equipe.FirstOrDefault()            <span class="c">// 1er élément — null si vide</span>
+equipe.First(e =&gt; e.Age &gt; <span class="n">40</span>)      <span class="c">// 1er correspondant — exception si aucun</span>
+equipe.FirstOrDefault(e =&gt; e.Age &gt; <span class="n">99</span>)   <span class="c">// null si aucun</span>
+
+equipe.Single(e =&gt; e.Nom == <span class="o">"Bob"</span>)  <span class="c">// exception si 0 OU 2+ correspondances</span>
+equipe.SingleOrDefault(...)        <span class="c">// null si 0, exception si 2+</span>
+
+equipe.Last()   equipe.LastOrDefault()   equipe.ElementAtOrDefault(<span class="n">5</span>)</code></pre>
+
+  <div class="note">
+    <strong><code>Single</code> exprime une intention.</strong> Utilise-le quand ta logique <em>garantit</em>
+    l'unicité (une recherche par identifiant, par exemple). Si un doublon apparaît, tu veux une exception
+    bruyante plutôt qu'un premier résultat silencieusement arbitraire. <code>First</code> dit « prends-en
+    un, peu importe lequel ».
+  </div>
+
+  <h2 id="agregation">Agrégation &amp; regroupement</h2>
+
+  <pre><code>equipe.Count()                        <span class="c">// 4</span>
+equipe.Count(e =&gt; e.Service == <span class="o">"Dev"</span>)  <span class="c">// 3</span>
+equipe.Sum(e =&gt; e.Salaire)            <span class="c">// 206000</span>
+equipe.Average(e =&gt; e.Age)            <span class="c">// 30.5</span>
+equipe.Max(e =&gt; e.Salaire)            <span class="c">// 61000</span>
+equipe.MaxBy(e =&gt; e.Salaire)          <span class="c">// l'Employe Bob (pas son salaire)</span>
+
+equipe.Any()                          <span class="c">// true (non vide)</span>
+equipe.Any(e =&gt; e.Age &gt; <span class="n">40</span>)           <span class="c">// true</span>
+equipe.All(e =&gt; e.Salaire &gt; <span class="n">40000</span>m)   <span class="c">// true</span>
+
+<span class="c">// Aggregate = reduce</span>
+<span class="k">decimal</span> total = equipe.Aggregate(<span class="n">0</span>m, (acc, e) =&gt; acc + e.Salaire);</code></pre>
+
+  <div class="danger">
+    <strong><code>Any()</code> plutôt que <code>Count() > 0</code>.</strong> Sur un
+    <code>IEnumerable</code> paresseux, <code>Count()</code> énumère <em>toute</em> la séquence.
+    <code>Any()</code> s'arrête au premier élément. Sur une requête base de données, la différence est
+    entre <code>SELECT COUNT(*)</code> et <code>SELECT TOP 1</code>. Réflexe à prendre immédiatement.
+  </div>
+
+  <p><code>GroupBy</code> n'a pas d'équivalent natif en JS ou PHP, et c'est un des outils les plus
+  puissants :</p>
+
+  <pre><code><span class="k">var</span> parService = equipe
+    .GroupBy(e =&gt; e.Service)
+    .Select(g =&gt; <span class="k">new</span>
+    {
+        Service   = g.Key,               <span class="c">// la clé du groupe</span>
+        Effectif  = g.Count(),           <span class="c">// g est un IEnumerable&lt;Employe&gt;</span>
+        Moyenne   = g.Average(e =&gt; e.Salaire),
+        MieuxPaye = g.MaxBy(e =&gt; e.Salaire)!.Nom
+    })
+    .OrderByDescending(x =&gt; x.Moyenne);
+
+<span class="k">foreach</span> (<span class="k">var</span> ligne <span class="k">in</span> parService)
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{ligne.Service,-8} {ligne.Effectif} pers. — moy. {ligne.Moyenne:C0}"</span>);
+
+<span class="c">// Dev      3 pers. — moy. 52 667 €</span>
+<span class="c">// Design   1 pers. — moy. 48 000 €</span></code></pre>
+
+  <p><code>new { ... }</code> crée un <strong>type anonyme</strong> : une classe générée par le
+  compilateur, avec les propriétés déduites. Utile pour une projection intermédiaire. Pour un type qui
+  traverse une frontière de méthode, préfère un <code>record</code>.</p>
+
+  <p>Autres opérateurs à connaître :</p>
+
+  <pre><code>sequence.Distinct()                    <span class="c">// dédoublonne</span>
+sequence.DistinctBy(e =&gt; e.Service)   <span class="c">// dédoublonne selon une clé</span>
+sequence.Take(<span class="n">3</span>)  sequence.Skip(<span class="n">2</span>)  <span class="c">// pagination : .Skip(20).Take(10)</span>
+sequence.TakeWhile(x =&gt; x &lt; <span class="n">10</span>)      <span class="c">// tant que la condition tient</span>
+sequence.Chunk(<span class="n">100</span>)                  <span class="c">// découpe en paquets de 100</span>
+sequence.SelectMany(e =&gt; e.Tags)      <span class="c">// aplatit les sous-collections</span>
+a.Concat(b)   a.Union(b)   a.Intersect(b)   a.Except(b)
+sequence.ToList()  .ToArray()  .ToDictionary(e =&gt; e.Id)  .ToHashSet()</code></pre>
+
+  <h2 id="paresse">L'évaluation paresseuse</h2>
+  <p>Voici le concept que tout le monde comprend de travers. <strong>Un appel LINQ ne fait rien.</strong>
+  Il construit une description de calcul.</p>
+
+  <pre><code><span class="k">var</span> requete = equipe.Where(e =&gt;
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">$"test {e.Nom}"</span>);
+    <span class="k">return</span> e.Age &gt; <span class="n">25</span>;
+});
+
+<span class="h">Console</span>.WriteLine(<span class="o">"--- requête construite ---"</span>);   <span class="c">// rien n'a été affiché avant</span>
+
+<span class="k">foreach</span> (<span class="k">var</span> e <span class="k">in</span> requete)                        <span class="c">// C'EST ICI que ça s'exécute</span>
+    <span class="h">Console</span>.WriteLine(<span class="o">$"→ {e.Nom}"</span>);</code></pre>
+
+  <p>Sortie :</p>
+  <pre><code><span class="o">--- requête construite ---</span>
+<span class="o">test Alice</span>
+<span class="o">→ Alice</span>
+<span class="o">test Bob</span>
+<span class="o">→ Bob</span>
+<span class="o">test Chloé</span>
+<span class="o">→ Chloé</span>
+<span class="o">test David</span></code></pre>
+
+  <p>Regarde bien l'entrelacement : chaque élément traverse <em>toute la chaîne</em> avant qu'on passe au
+  suivant. Il n'y a jamais de liste intermédiaire en mémoire. Sur une chaîne
+  <code>.Where().Select().Take(5)</code> appliquée à un million d'éléments, seuls les éléments
+  nécessaires aux 5 premiers résultats sont traités.</p>
+
+  <p>Deux familles d'opérateurs :</p>
+  <ul>
+    <li><strong>Différés</strong> (retournent <code>IEnumerable&lt;T&gt;</code>) :
+    <code>Where</code>, <code>Select</code>, <code>OrderBy</code>, <code>Take</code>, <code>Skip</code>,
+    <code>GroupBy</code>…</li>
+    <li><strong>Immédiats</strong> (déclenchent l'énumération) : <code>ToList</code>,
+    <code>ToArray</code>, <code>Count</code>, <code>Sum</code>, <code>First</code>, <code>Any</code>,
+    <code>foreach</code>…</li>
+  </ul>
+
+  <div class="php">
+    <strong>Face à JavaScript.</strong> <code>[1,2,3].filter(f).map(g)</code> construit un tableau
+    intermédiaire complet après <code>filter</code>, puis un second après <code>map</code>. LINQ
+    n'en construit aucun. C'est ce qui rend économique le chaînage de dix opérateurs.
+  </div>
+
+  <h2 id="pieges">Les pièges classiques</h2>
+
+  <h3>1. La double énumération</h3>
+  <pre><code><span class="h">IEnumerable</span>&lt;<span class="h">Client</span>&gt; clients = ChargerDepuisApi();   <span class="c">// requête HTTP, différée</span>
+
+<span class="k">if</span> (clients.Any())                     <span class="c">// appel HTTP n°1</span>
+    <span class="h">Console</span>.WriteLine(clients.Count()); <span class="c">// appel HTTP n°2 !</span>
+
+<span class="k">foreach</span> (<span class="k">var</span> c <span class="k">in</span> clients) { ... }    <span class="c">// appel HTTP n°3 !!</span></code></pre>
+  <p>Chaque énumération réexécute la source. Remède : matérialise une fois avec
+  <code>.ToList()</code>.</p>
+
+  <pre><code><span class="k">var</span> clients = ChargerDepuisApi().ToList();   <span class="c">// une seule fois</span></code></pre>
+
+  <h3>2. La capture retardée</h3>
+  <pre><code><span class="k">int</span> seuil = <span class="n">30</span>;
+<span class="k">var</span> requete = equipe.Where(e =&gt; e.Age &gt; seuil);
+
+seuil = <span class="n">100</span>;                    <span class="c">// on change la variable APRÈS</span>
+<span class="h">Console</span>.WriteLine(requete.Count());   <span class="c">// 0 ! Le lambda lit seuil au moment de l'exécution</span></code></pre>
+
+  <h3>3. Modifier la collection pendant l'itération</h3>
+  <pre><code><span class="k">foreach</span> (<span class="k">var</span> e <span class="k">in</span> equipe)
+    <span class="k">if</span> (e.Age &lt; <span class="n">25</span>) equipe.Remove(e);   <span class="c">// InvalidOperationException</span>
+
+<span class="c">// Correct :</span>
+equipe.RemoveAll(e =&gt; e.Age &lt; <span class="n">25</span>);
+<span class="c">// ou : var restants = equipe.Where(e =&gt; e.Age &gt;= 25).ToList();</span></code></pre>
+
+  <h3>4. Le coût caché de <code>OrderBy</code></h3>
+  <p><code>OrderBy</code> est différé, mais dès qu'on lui demande son premier élément, il doit
+  <strong>tout</strong> énumérer et tout trier en mémoire. <code>.OrderBy(...).First()</code> trie un
+  million d'éléments pour en garder un. Préfère <code>.MinBy(...)</code>.</p>
+
+  <h2 id="iqueryable">IQueryable : la même syntaxe, vers SQL</h2>
+  <p>Le coup de génie de LINQ : Entity Framework (thème 08) expose des
+  <code>IQueryable&lt;T&gt;</code>. La même syntaxe produit alors un <strong>arbre d'expression</strong>
+  que le fournisseur traduit en SQL.</p>
+
+  <pre><code><span class="c">// IEnumerable : le prédicat est du code compilé, exécuté en C#</span>
+<span class="h">Func</span>&lt;<span class="h">Employe</span>, <span class="k">bool</span>&gt; f = e =&gt; e.Age &gt; <span class="n">30</span>;
+
+<span class="c">// IQueryable : le prédicat est une DONNÉE, inspectable, traduisible</span>
+<span class="h">Expression</span>&lt;<span class="h">Func</span>&lt;<span class="h">Employe</span>, <span class="k">bool</span>&gt;&gt; expr = e =&gt; e.Age &gt; <span class="n">30</span>;</code></pre>
+
+  <pre><code><span class="c">// Sur un DbSet&lt;Employe&gt; (IQueryable) :</span>
+<span class="k">var</span> devs = <span class="k">await</span> db.Employes
+    .Where(e =&gt; e.Service == <span class="o">"Dev"</span>)
+    .OrderBy(e =&gt; e.Nom)
+    .Take(<span class="n">10</span>)
+    .ToListAsync();
+
+<span class="c">// SQL généré :</span>
+<span class="c">// SELECT TOP(10) * FROM Employes WHERE Service = 'Dev' ORDER BY Nom</span></code></pre>
+
+  <div class="danger">
+    <strong>Le bug de performance n°1 en .NET.</strong> Insérer un <code>.ToList()</code> au milieu d'une
+    requête <code>IQueryable</code> bascule tout ce qui suit côté client :
+    <pre style="margin-bottom:0"><code>db.Employes.<span class="k">ToList</span>().Where(e =&gt; e.Service == <span class="o">"Dev"</span>);
+<span class="c">// ↑ charge TOUTE la table en mémoire, puis filtre en C#</span></code></pre>
+    Vérifie toujours <em>où</em> se termine ton <code>IQueryable</code>. On y revient au thème 08.
+  </div>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Choisis la collection selon les opérations (Dictionary pour chercher par
+    clé). LINQ = méthodes d'extension sur <code>IEnumerable</code>, paresseuses par défaut. Matérialise
+    avec <code>ToList()</code> dès que tu énumères deux fois. <code>Any()</code> et non
+    <code>Count() > 0</code>. Et la même syntaxe interroge une base — avec des règles différentes.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Base de travail pour les exercices :</p>
+    <pre><code><span class="k">record</span> <span class="h">Commande</span>(<span class="k">int</span> Id, <span class="k">string</span> Client, <span class="k">string</span> Pays, <span class="k">decimal</span> Montant, <span class="h">DateOnly</span> Date);
+
+<span class="h">List</span>&lt;<span class="h">Commande</span>&gt; commandes =
+[
+    <span class="k">new</span>(<span class="n">1</span>, <span class="o">"Alice"</span>, <span class="o">"FR"</span>, <span class="n">120.50</span>m, <span class="k">new</span>(<span class="n">2026</span>, <span class="n">1</span>, <span class="n">15</span>)),
+    <span class="k">new</span>(<span class="n">2</span>, <span class="o">"Bob"</span>,   <span class="o">"BE"</span>,  <span class="n">89.90</span>m, <span class="k">new</span>(<span class="n">2026</span>, <span class="n">1</span>, <span class="n">20</span>)),
+    <span class="k">new</span>(<span class="n">3</span>, <span class="o">"Alice"</span>, <span class="o">"FR"</span>, <span class="n">340.00</span>m, <span class="k">new</span>(<span class="n">2026</span>, <span class="n">2</span>, <span class="n">3</span>)),
+    <span class="k">new</span>(<span class="n">4</span>, <span class="o">"Chloé"</span>, <span class="o">"FR"</span>,  <span class="n">15.00</span>m, <span class="k">new</span>(<span class="n">2026</span>, <span class="n">2</span>, <span class="n">8</span>)),
+    <span class="k">new</span>(<span class="n">5</span>, <span class="o">"Bob"</span>,   <span class="o">"BE"</span>, <span class="n">210.00</span>m, <span class="k">new</span>(<span class="n">2026</span>, <span class="n">3</span>, <span class="n">1</span>)),
+];</code></pre>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Premières requêtes</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris les requêtes LINQ qui donnent : (a) le montant total de toutes les commandes ;
+      (b) les commandes françaises de plus de 100 €, triées par montant décroissant ; (c) la liste des
+      noms de clients distincts, par ordre alphabétique ; (d) la commande la plus chère.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// (a)</span>
+<span class="k">decimal</span> total = commandes.Sum(c =&gt; c.Montant);            <span class="c">// 775.40</span>
+
+<span class="c">// (b)</span>
+<span class="k">var</span> grossesFr = commandes
+    .Where(c =&gt; c.Pays == <span class="o">"FR"</span> &amp;&amp; c.Montant &gt; <span class="n">100</span>m)
+    .OrderByDescending(c =&gt; c.Montant)
+    .ToList();                                              <span class="c">// #3, #1</span>
+
+<span class="c">// (c)</span>
+<span class="k">var</span> clients = commandes
+    .Select(c =&gt; c.Client)
+    .Distinct()
+    .Order()                                                <span class="c">// .Order() = .OrderBy(x =&gt; x)</span>
+    .ToList();                                              <span class="c">// Alice, Bob, Chloé</span>
+
+<span class="c">// (d)</span>
+<span class="h">Commande</span> chere = commandes.MaxBy(c =&gt; c.Montant)!;         <span class="c">// #3</span></code></pre>
+        <p><code>MaxBy</code> retourne l'<em>élément</em>, là où <code>Max</code> retournerait le montant.
+        Il peut retourner null sur une séquence vide, d'où le <code>!</code> — ou mieux, un test explicite.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Regrouper et agréger</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Produis, pour chaque client : son nom, son nombre de commandes, son chiffre d'affaires total et
+      son panier moyen. Trie par chiffre d'affaires décroissant. Affiche le résultat sous forme de
+      tableau aligné.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> stats = commandes
+    .GroupBy(c =&gt; c.Client)
+    .Select(g =&gt; <span class="k">new</span>
+    {
+        Client  = g.Key,
+        Nombre  = g.Count(),
+        Total   = g.Sum(c =&gt; c.Montant),
+        Panier  = g.Average(c =&gt; c.Montant)
+    })
+    .OrderByDescending(s =&gt; s.Total);
+
+<span class="k">foreach</span> (<span class="k">var</span> s <span class="k">in</span> stats)
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{s.Client,-8} {s.Nombre,2} cmd  {s.Total,9:C}  moy. {s.Panier,8:C}"</span>);
+
+<span class="c">// Alice     2 cmd    460,50 €  moy.  230,25 €</span>
+<span class="c">// Bob       2 cmd    299,90 €  moy.  149,95 €</span>
+<span class="c">// Chloé     1 cmd     15,00 €  moy.   15,00 €</span></code></pre>
+        <p><code>{s.Client,-8}</code> aligne à gauche sur 8 caractères, <code>{s.Nombre,2}</code> aligne
+        à droite sur 2. La syntaxe complète est <code>{valeur,alignement:format}</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Observer la paresse</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée une méthode <code>IEnumerable&lt;int&gt; Compteur()</code> qui affiche
+      <code>"produit N"</code> avant chaque <code>yield return</code>, et produit les entiers de 1 à
+      l'infini. Écris <code>Compteur().Where(n =&gt; n % 2 == 0).Select(n =&gt; n * 10).Take(3).ToList()</code>.
+      Combien de lignes <code>"produit N"</code> s'affichent, et jusqu'à quel N ? Explique.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="h">IEnumerable</span>&lt;<span class="k">int</span>&gt; Compteur()
+{
+    <span class="k">int</span> n = <span class="n">1</span>;
+    <span class="k">while</span> (<span class="k">true</span>)
+    {
+        <span class="h">Console</span>.WriteLine(<span class="o">$"produit {n}"</span>);
+        <span class="k">yield return</span> n++;
+    }
+}
+
+<span class="k">var</span> r = Compteur().Where(n =&gt; n % <span class="n">2</span> == <span class="n">0</span>).Select(n =&gt; n * <span class="n">10</span>).Take(<span class="n">3</span>).ToList();
+<span class="c">// r == [20, 40, 60]</span></code></pre>
+        <p>Six lignes s'affichent, de <code>produit 1</code> à <code>produit 6</code>.</p>
+        <p>Le <code>ToList()</code> tire les éléments un par un à travers la chaîne. Pour obtenir le
+        premier résultat, il faut 1 (rejeté par Where) puis 2 (accepté → 20). Pour le deuxième : 3, 4.
+        Pour le troisième : 5, 6. Dès que <code>Take(3)</code> a ses trois éléments, il arrête de tirer et
+        le générateur infini est simplement abandonné — sa boucle <code>while(true)</code> reste en pause
+        pour toujours.</p>
+        <p>C'est ça, la vraie valeur de la paresse : composer des opérations sur des séquences infinies ou
+        énormes, sans jamais matérialiser plus que le nécessaire. Aucun tableau intermédiaire n'a été
+        alloué.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Débusquer la double énumération</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Ce code appelle la source de données trois fois. Trouve les trois appels, puis corrige.</p>
+      <pre><code><span class="h">IEnumerable</span>&lt;<span class="h">Commande</span>&gt; Charger()
+{
+    <span class="h">Console</span>.WriteLine(<span class="o">"⚡ chargement"</span>);
+    <span class="k">return</span> commandes.Where(c =&gt; c.Montant &gt; <span class="n">50</span>m);
+}
+
+<span class="k">void</span> Rapport()
+{
+    <span class="k">var</span> data = Charger();
+    <span class="k">if</span> (!data.Any()) <span class="k">return</span>;
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{data.Count()} commandes, total {data.Sum(c =&gt; c.Montant)}"</span>);
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Piège dans le piège : <code>"⚡ chargement"</code> ne s'affiche <strong>qu'une seule
+        fois</strong>. <code>Charger()</code> est une méthode normale : son corps s'exécute à l'appel, et
+        elle retourne un <code>IEnumerable</code> différé.</p>
+        <p>Les trois énumérations sont sur ce <code>IEnumerable</code> retourné : <code>Any()</code>,
+        <code>Count()</code>, <code>Sum()</code>. Chacune reparcourt <code>commandes</code> et réévalue le
+        prédicat <code>Where</code>. Ici c'est une liste en mémoire, donc peu coûteux — mais si
+        <code>Charger()</code> retournait un <code>IQueryable</code> d'Entity Framework, ce seraient trois
+        allers-retours SQL.</p>
+        <pre><code><span class="k">void</span> Rapport()
+{
+    <span class="k">var</span> data = Charger().ToList();          <span class="c">// matérialisé une fois</span>
+    <span class="k">if</span> (data.Count == <span class="n">0</span>) <span class="k">return</span>;          <span class="c">// .Count est une propriété O(1) sur List</span>
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{data.Count} commandes, total {data.Sum(c =&gt; c.Montant)}"</span>);
+}</code></pre>
+        <p>Deux détails valent le détour. D'abord, sur une <code>List</code>, <code>Count</code> sans
+        parenthèses est une propriété en O(1), alors que <code>Count()</code> avec parenthèses est la
+        méthode LINQ. Ensuite, la bonne pratique de conception est de faire retourner à <code>Charger()</code>
+        un type qui <em>annonce</em> qu'il est matérialisé : <code>IReadOnlyList&lt;Commande&gt;</code>.
+        L'appelant ne peut alors plus se tromper.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Rapport mensuel complet</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Produis un rapport par mois : pour chaque mois présent dans les données, le nombre de commandes,
+      le total, et le nom du meilleur client du mois (celui qui a le plus dépensé ce mois-là). Trie par
+      mois croissant. Une seule chaîne LINQ.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> rapport = commandes
+    .GroupBy(c =&gt; <span class="k">new</span> { c.Date.Year, c.Date.Month })     <span class="c">// clé composite anonyme</span>
+    .OrderBy(g =&gt; g.Key.Year).ThenBy(g =&gt; g.Key.Month)
+    .Select(g =&gt; <span class="k">new</span>
+    {
+        Mois   = <span class="o">$"{g.Key.Year}-{g.Key.Month:00}"</span>,
+        Nombre = g.Count(),
+        Total  = g.Sum(c =&gt; c.Montant),
+        Meilleur = g.GroupBy(c =&gt; c.Client)              <span class="c">// re-groupe DANS le groupe</span>
+                    .MaxBy(sg =&gt; sg.Sum(c =&gt; c.Montant))!.Key
+    });
+
+<span class="k">foreach</span> (<span class="k">var</span> m <span class="k">in</span> rapport)
+    <span class="h">Console</span>.WriteLine(<span class="o">$"{m.Mois} : {m.Nombre} cmd, {m.Total:C} — top : {m.Meilleur}"</span>);
+
+<span class="c">// 2026-01 : 2 cmd, 210,40 € — top : Alice</span>
+<span class="c">// 2026-02 : 2 cmd, 355,00 € — top : Alice</span>
+<span class="c">// 2026-03 : 1 cmd, 210,00 € — top : Bob</span></code></pre>
+        <p>Deux idées se combinent ici. La clé de groupe est un type anonyme <code>{ Year, Month }</code> :
+        deux types anonymes de mêmes propriétés partagent la même classe générée et l'égalité par valeur,
+        donc le regroupement fonctionne naturellement.</p>
+        <p>Et surtout, <code>g</code> est lui-même un <code>IEnumerable&lt;Commande&gt;</code> : on peut le
+        regrouper à nouveau à l'intérieur du <code>Select</code>. Cette composabilité — un groupe est une
+        séquence comme une autre — est ce qui rend LINQ si expressif. En SQL, il faudrait une sous-requête
+        corrélée ou une fonction de fenêtrage.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="03-poo.html"><span class="dir">← Thème précédent</span><span class="lbl">03 · POO &amp; typage avancé</span></a>
+    <a class="next" href="05-async.html"><span class="dir">Thème suivant →</span><span class="lbl">05 · Programmation asynchrone</span></a>
+  </div>
+
+</div>
+</body>
+</html>

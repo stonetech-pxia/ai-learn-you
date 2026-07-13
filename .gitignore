@@ -1,0 +1,34 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.p12
+*.pfx
+*.key
+id_rsa
+id_ed25519
+
+# Fichiers propres aux postes de travail
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Répertoires d'IDE locaux
+.idea/
+.vs/
+*.user
+*.suo
+
+# Sorties de compilation et dépendances
+**/bin/
+**/obj/
+**/target/
+**/node_modules/
+**/vendor/
+
+# Dépôts d'exercice générés par git/defis/generer.sh
+git/defis/*/depot/
+git/defis/*/remote.git/
+git/raccourcis/

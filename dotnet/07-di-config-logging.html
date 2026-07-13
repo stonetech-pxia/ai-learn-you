@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Injection de dépendances, config &amp; logs — .NET Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 07 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 07</span>
+    <h1>Injection de dépendances, configuration &amp; logs</h1>
+    <p class="lead">Trois briques transverses que .NET fournit d'origine, sans bibliothèque tierce.
+    L'injection de dépendances n'est pas optionnelle en ASP.NET Core : c'est le squelette du framework.
+    Comprendre les durées de vie t'évitera des bugs redoutables.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#di">Le conteneur DI</a></li>
+      <li><a href="#durees">Les trois durées de vie</a></li>
+      <li><a href="#captive">La dépendance captive</a></li>
+      <li><a href="#httpclient">Le cas HttpClient</a></li>
+      <li><a href="#config">Configuration en couches</a></li>
+      <li><a href="#options">Le motif Options</a></li>
+      <li><a href="#secrets">Secrets</a></li>
+      <li><a href="#logging">Logging structuré</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="di">Le conteneur d'injection de dépendances</h2>
+  <p>Le principe est celui que tu connais de Laravel ou de Symfony : une classe déclare ce dont elle a
+  besoin dans son constructeur, et le conteneur le lui fournit.</p>
+
+  <pre><code><span class="c">// La classe ne construit RIEN. Elle reçoit.</span>
+<span class="k">public class</span> <span class="h">ServiceCommande</span>(
+    <span class="h">IDepotCommande</span> depot,
+    <span class="h">IEnvoyeurEmail</span> email,
+    <span class="h">ILogger</span>&lt;<span class="h">ServiceCommande</span>&gt; logger)
+{
+    <span class="k">public async</span> <span class="h">Task</span> ValiderAsync(<span class="k">int</span> id, <span class="h">CancellationToken</span> ct)
+    {
+        <span class="k">var</span> cmd = <span class="k">await</span> depot.TrouverAsync(id, ct);
+        logger.LogInformation(<span class="o">"Validation de la commande {Id}"</span>, id);
+        <span class="k">await</span> email.EnvoyerAsync(cmd.Email, <span class="o">"Confirmée"</span>, ct);
+    }
+}</code></pre>
+
+  <p>Enregistrement au démarrage :</p>
+
+  <pre><code><span class="k">var</span> builder = <span class="h">WebApplication</span>.CreateBuilder(args);
+
+builder.Services.AddScoped&lt;<span class="h">IDepotCommande</span>, <span class="h">DepotCommandeSql</span>&gt;();
+builder.Services.AddSingleton&lt;<span class="h">IEnvoyeurEmail</span>, <span class="h">EnvoyeurSmtp</span>&gt;();
+builder.Services.AddScoped&lt;<span class="h">ServiceCommande</span>&gt;();</code></pre>
+
+  <p>Quand ASP.NET a besoin d'un <code>ServiceCommande</code>, il inspecte son constructeur, résout
+  chaque paramètre récursivement, et construit tout l'arbre. Tu n'écris jamais <code>new</code>.</p>
+
+  <div class="php">
+    <strong>Face à Laravel.</strong> Même idée, deux différences. Le conteneur .NET ne fait
+    <em>pas</em> d'auto-résolution des classes concrètes non enregistrées : oublier un
+    <code>AddScoped</code> provoque une exception au démarrage, pas un comportement surprenant à
+    l'exécution. Et il n'y a pas de <code>app()->make()</code> traînant dans le code : on n'accède
+    presque jamais au conteneur directement (c'est l'anti-motif <em>Service Locator</em>).
+  </div>
+
+  <h2 id="durees">Les trois durées de vie</h2>
+  <p>C'est <strong>le</strong> concept à maîtriser. La durée de vie détermine quand une instance est
+  créée et combien de temps elle vit.</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Durée de vie</th><th>Une instance par…</th><th>Pour quoi</th></tr></thead>
+    <tbody>
+      <tr><td><code>AddSingleton</code></td><td>toute l'application</td><td>Cache, configuration, client HTTP, service sans état</td></tr>
+      <tr><td><code>AddScoped</code></td><td><strong>requête HTTP</strong></td><td>DbContext, dépôts, services métier. <em>Le défaut.</em></td></tr>
+      <tr><td><code>AddTransient</code></td><td>injection (à chaque fois)</td><td>Objets légers et sans état</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c">// Démonstration : trois services identiques, trois durées de vie</span>
+<span class="k">public class</span> <span class="h">Marqueur</span> { <span class="k">public</span> <span class="h">Guid</span> Id { <span class="k">get</span>; } = <span class="h">Guid</span>.NewGuid(); }
+
+builder.Services.AddSingleton&lt;<span class="h">MarqueurSingleton</span>&gt;();
+builder.Services.AddScoped&lt;<span class="h">MarqueurScoped</span>&gt;();
+builder.Services.AddTransient&lt;<span class="h">MarqueurTransient</span>&gt;();
+
+app.MapGet(<span class="o">"/test"</span>, (
+    <span class="h">MarqueurSingleton</span> s1, <span class="h">MarqueurSingleton</span> s2,
+    <span class="h">MarqueurScoped</span> c1,    <span class="h">MarqueurScoped</span> c2,
+    <span class="h">MarqueurTransient</span> t1, <span class="h">MarqueurTransient</span> t2) =&gt; <span class="k">new</span>
+{
+    Singleton = <span class="k">new</span>[] { s1.Id, s2.Id },   <span class="c">// identiques, et stables entre requêtes</span>
+    Scoped    = <span class="k">new</span>[] { c1.Id, c2.Id },   <span class="c">// identiques, mais changent à chaque requête</span>
+    Transient = <span class="k">new</span>[] { t1.Id, t2.Id }    <span class="c">// TOUJOURS différents</span>
+});</code></pre>
+
+  <div class="tip">
+    <strong>Règle par défaut.</strong> Dans le doute, <code>Scoped</code>. C'est ce qu'attend un service
+    métier ou un dépôt : une instance par requête, isolée des autres requêtes, jetée à la fin.
+    <code>Singleton</code> exige que ta classe soit <strong>thread-safe</strong> — plusieurs requêtes
+    l'utilisent simultanément.
+  </div>
+
+  <h2 id="captive">La dépendance captive</h2>
+  <p>Le bug le plus vicieux de l'injection de dépendances. Que se passe-t-il si un
+  <code>Singleton</code> dépend d'un <code>Scoped</code> ?</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">CacheProduits</span>(<span class="h">AppDbContext</span> db)   <span class="c">// db est Scoped</span>
+{
+    <span class="c">// ...</span>
+}
+
+builder.Services.AddSingleton&lt;<span class="h">CacheProduits</span>&gt;();   <span class="c">// ☠️</span></code></pre>
+
+  <p>Le <code>CacheProduits</code> est créé une fois, à la première requête. Il capture
+  <em>ce</em> <code>DbContext</code>-là et le garde pour toujours. Le DbContext de la requête n°1 sert
+  encore la requête n°50 000, alors qu'il aurait dû être libéré. Résultat : fuite mémoire, données
+  périmées, et corruption dès que deux requêtes l'utilisent en parallèle (le DbContext n'est pas
+  thread-safe).</p>
+
+  <div class="tip">
+    <strong>La bonne nouvelle.</strong> ASP.NET Core détecte ce cas au démarrage et
+    <strong>refuse de démarrer</strong>, en environnement de développement :
+    <code>Cannot consume scoped service 'AppDbContext' from singleton 'CacheProduits'</code>. Ne désactive
+    jamais cette validation.
+  </div>
+
+  <p>La solution quand un singleton a réellement besoin d'un service scoped : créer un scope
+  explicitement, le temps de l'opération.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">TacheDeFond</span>(<span class="h">IServiceScopeFactory</span> fabrique) : <span class="h">BackgroundService</span>
+{
+    <span class="k">protected override async</span> <span class="h">Task</span> ExecuteAsync(<span class="h">CancellationToken</span> ct)
+    {
+        <span class="k">while</span> (!ct.IsCancellationRequested)
+        {
+            <span class="k">using var</span> scope = fabrique.CreateScope();       <span class="c">// scope à la main</span>
+            <span class="k">var</span> db = scope.ServiceProvider.GetRequiredService&lt;<span class="h">AppDbContext</span>&gt;();
+
+            <span class="k">await</span> TraiterAsync(db, ct);
+
+            <span class="k">await</span> <span class="h">Task</span>.Delay(<span class="h">TimeSpan</span>.FromMinutes(<span class="n">5</span>), ct);
+        }   <span class="c">// le scope est libéré, le DbContext avec</span>
+    }
+}</code></pre>
+
+  <h2 id="httpclient">Le cas <code>HttpClient</code></h2>
+  <p>Un piège si célèbre qu'il mérite sa section. <code>HttpClient</code> est
+  <code>IDisposable</code>, ce qui suggère de l'utiliser dans un <code>using</code>. C'est
+  <strong>faux</strong> : chaque instance ouvre des sockets qui restent en <code>TIME_WAIT</code>
+  plusieurs minutes après le <code>Dispose</code>. Sous charge, tu épuises les ports de la machine.</p>
+
+  <pre><code><span class="c">// ☠️ Épuisement de sockets sous charge</span>
+<span class="k">using var</span> http = <span class="k">new</span> <span class="h">HttpClient</span>();
+
+<span class="c">// ☠️ Un singleton statique ne voit jamais les changements DNS</span>
+<span class="k">static readonly</span> <span class="h">HttpClient</span> http = <span class="k">new</span>();</code></pre>
+
+  <p>La réponse est <code>IHttpClientFactory</code>, qui gère un pool de handlers avec recyclage :</p>
+
+  <pre><code><span class="c">// Enregistrement d'un client typé</span>
+builder.Services.AddHttpClient&lt;<span class="h">ClientMeteo</span>&gt;(c =&gt;
+{
+    c.BaseAddress = <span class="k">new</span> <span class="h">Uri</span>(<span class="o">"https://api.meteo.fr/"</span>);
+    c.Timeout = <span class="h">TimeSpan</span>.FromSeconds(<span class="n">10</span>);
+});
+
+<span class="c">// Utilisation : HttpClient est injecté, tu ne le disposes pas</span>
+<span class="k">public class</span> <span class="h">ClientMeteo</span>(<span class="h">HttpClient</span> http)
+{
+    <span class="k">public</span> <span class="h">Task</span>&lt;<span class="h">Meteo</span>?&gt; ObtenirAsync(<span class="k">string</span> ville, <span class="h">CancellationToken</span> ct)
+        =&gt; http.GetFromJsonAsync&lt;<span class="h">Meteo</span>&gt;(<span class="o">$"villes/{ville}"</span>, ct);
+}</code></pre>
+
+  <p>Ajouter des politiques de résilience (retry, circuit breaker) devient trivial :</p>
+
+  <pre><code>builder.Services.AddHttpClient&lt;<span class="h">ClientMeteo</span>&gt;()
+    .AddStandardResilienceHandler();   <span class="c">// paquet Microsoft.Extensions.Http.Resilience</span></code></pre>
+
+  <h2 id="config">Configuration en couches</h2>
+  <p>La configuration est un empilement de sources. Les dernières écrasent les premières.</p>
+
+  <pre><code><span class="c">   1. appsettings.json</span>
+<span class="c">   2. appsettings.{Environment}.json      ← Development, Staging, Production</span>
+<span class="c">   3. Secrets utilisateur (dev uniquement)</span>
+<span class="c">   4. Variables d'environnement</span>
+<span class="c">   5. Arguments de ligne de commande       ← priorité maximale</span></code></pre>
+
+  <pre><code><span class="c">// appsettings.json</span>
+{
+  <span class="o">"ConnectionStrings"</span>: {
+    <span class="o">"Defaut"</span>: <span class="o">"Server=localhost;Database=boutique;..."</span>
+  },
+  <span class="o">"Email"</span>: {
+    <span class="o">"Hote"</span>: <span class="o">"smtp.exemple.com"</span>,
+    <span class="o">"Port"</span>: <span class="n">587</span>,
+    <span class="o">"Expediteur"</span>: <span class="o">"noreply@exemple.com"</span>
+  }
+}</code></pre>
+
+  <p>La variable d'environnement <code>ASPNETCORE_ENVIRONMENT</code> choisit le fichier de surcharge.
+  Pour remplacer une valeur imbriquée, on utilise le double underscore :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">export</span> Email__Port=<span class="n">25</span>
+<span class="p">$</span> <span class="k">export</span> ConnectionStrings__Defaut=<span class="o">"Server=prod;..."</span></code></pre>
+
+  <div class="php">
+    <strong>Face au <code>.env</code>.</strong> Il n'y a pas de <code>.env</code> en .NET (bien qu'on
+    puisse en ajouter un). Le rôle de <code>.env.example</code> est joué par <code>appsettings.json</code>
+    versionné (valeurs non sensibles), celui de <code>.env</code> local par les
+    <em>user secrets</em>, et celui des variables serveur par… les variables d'environnement. La
+    philosophie est identique.
+  </div>
+
+  <h2 id="options">Le motif Options</h2>
+  <p>Lire la configuration avec des chaînes magiques est fragile. Le motif Options la lie à une classe
+  typée, validée au démarrage.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">EmailOptions</span>
+{
+    <span class="k">public const string</span> Section = <span class="o">"Email"</span>;
+
+    [<span class="h">Required</span>]              <span class="k">public required string</span> Hote { <span class="k">get</span>; <span class="k">init</span>; }
+    [<span class="h">Range</span>(<span class="n">1</span>, <span class="n">65535</span>)]      <span class="k">public int</span> Port { <span class="k">get</span>; <span class="k">init</span>; }
+    [<span class="h">EmailAddress</span>]          <span class="k">public required string</span> Expediteur { <span class="k">get</span>; <span class="k">init</span>; }
+}</code></pre>
+
+  <pre><code>builder.Services
+    .AddOptions&lt;<span class="h">EmailOptions</span>&gt;()
+    .Bind(builder.Configuration.GetSection(<span class="h">EmailOptions</span>.Section))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();      <span class="c">// échoue au démarrage, pas à la 1ère requête</span></code></pre>
+
+  <pre><code><span class="c">// Injection : IOptions&lt;T&gt; est un Singleton</span>
+<span class="k">public class</span> <span class="h">EnvoyeurSmtp</span>(<span class="h">IOptions</span>&lt;<span class="h">EmailOptions</span>&gt; options)
+{
+    <span class="k">private readonly</span> <span class="h">EmailOptions</span> _cfg = options.Value;
+
+    <span class="k">public</span> <span class="h">Task</span> EnvoyerAsync(...) =&gt; ... _cfg.Hote ...
+}</code></pre>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Interface</th><th>Comportement</th><th>Injectable dans</th></tr></thead>
+    <tbody>
+      <tr><td><code>IOptions&lt;T&gt;</code></td><td>Lu une fois, jamais rechargé</td><td>Tout, y compris singleton</td></tr>
+      <tr><td><code>IOptionsSnapshot&lt;T&gt;</code></td><td>Relu à chaque requête</td><td>Scoped uniquement</td></tr>
+      <tr><td><code>IOptionsMonitor&lt;T&gt;</code></td><td>Relu à chaud + notification</td><td>Tout</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="warn">
+    <strong><code>ValidateOnStart()</code> n'est pas optionnel.</strong> Sans lui, une chaîne de connexion
+    manquante ne se manifeste qu'à la première requête qui touche la base — souvent en production, un
+    dimanche. Avec lui, le conteneur refuse de démarrer et le déploiement échoue immédiatement.
+    <strong>Échoue tôt, échoue bruyamment.</strong>
+  </div>
+
+  <h2 id="secrets">Secrets</h2>
+  <p>Ne mets <strong>jamais</strong> un mot de passe dans <code>appsettings.json</code> : ce fichier est
+  versionné. En développement, utilise les <em>user secrets</em>, stockés hors du dépôt :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">dotnet user-secrets</span> init
+<span class="p">$</span> <span class="k">dotnet user-secrets</span> set <span class="o">"ConnectionStrings:Defaut"</span> <span class="o">"Server=...;Password=xyz"</span>
+<span class="p">$</span> <span class="k">dotnet user-secrets</span> list</code></pre>
+
+  <p>Ils atterrissent dans <code>%APPDATA%\Microsoft\UserSecrets\&lt;id&gt;\secrets.json</code>, et sont
+  chargés automatiquement en environnement Development. En production : variables d'environnement,
+  Azure Key Vault, AWS Secrets Manager ou HashiCorp Vault.</p>
+
+  <h2 id="logging">Logging structuré</h2>
+  <p><code>ILogger&lt;T&gt;</code> est injectable partout, sans enregistrement.</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">ServiceCommande</span>(<span class="h">ILogger</span>&lt;<span class="h">ServiceCommande</span>&gt; logger)
+{
+    <span class="k">public void</span> Valider(<span class="k">int</span> id, <span class="k">decimal</span> montant)
+    {
+        <span class="c">// ✅ Structuré : les valeurs sont des CHAMPS, pas du texte</span>
+        logger.LogInformation(<span class="o">"Commande {CommandeId} validée pour {Montant}"</span>, id, montant);
+
+        <span class="c">// ❌ Interpolé : tout est aplati en une chaîne, inexploitable</span>
+        logger.LogInformation(<span class="o">$"Commande {id} validée pour {montant}"</span>);
+    }
+}</code></pre>
+
+  <p>La différence est capitale. La première forme produit, dans un agrégateur de logs :</p>
+
+  <pre><code>{
+  <span class="o">"message"</span>: <span class="o">"Commande 42 validée pour 120,50"</span>,
+  <span class="o">"CommandeId"</span>: <span class="n">42</span>,              <span class="c">// ← requêtable !</span>
+  <span class="o">"Montant"</span>: <span class="n">120.50</span>,
+  <span class="o">"SourceContext"</span>: <span class="o">"ServiceCommande"</span>
+}</code></pre>
+
+  <p>Tu peux alors chercher <code>CommandeId = 42</code> à travers tous les logs de tous les services.
+  Avec l'interpolation, tu es réduit à faire du <code>grep</code>.</p>
+
+  <div class="danger">
+    <strong>Le nom du paramètre est le nom du champ.</strong> Utilise <code>{CommandeId}</code> en
+    PascalCase, pas <code>{id}</code>. Et surtout : <strong>ne journalise jamais</strong> de mot de passe,
+    de jeton, de numéro de carte, ou de donnée personnelle. Les logs sont copiés, indexés, et lus par
+    beaucoup plus de gens que la base de données.
+  </div>
+
+  <h3>Niveaux et filtrage</h3>
+  <pre><code>logger.LogTrace(...)         <span class="c">// détail extrême, jamais en prod</span>
+logger.LogDebug(...)         <span class="c">// diagnostic de développement</span>
+logger.LogInformation(...)   <span class="c">// événement métier normal</span>
+logger.LogWarning(...)       <span class="c">// anormal mais géré</span>
+logger.LogError(ex, ...)     <span class="c">// échec d'une opération</span>
+logger.LogCritical(ex, ...)  <span class="c">// l'application est en danger</span></code></pre>
+
+  <pre><code><span class="c">// appsettings.json</span>
+<span class="o">"Logging"</span>: {
+  <span class="o">"LogLevel"</span>: {
+    <span class="o">"Default"</span>: <span class="o">"Information"</span>,
+    <span class="o">"Microsoft.AspNetCore"</span>: <span class="o">"Warning"</span>,          <span class="c">// silence le bruit du framework</span>
+    <span class="o">"Microsoft.EntityFrameworkCore.Database.Command"</span>: <span class="o">"Information"</span>  <span class="c">// voir le SQL</span>
+  }
+}</code></pre>
+
+  <h3>Les scopes de log</h3>
+  <p>Attacher des champs à toutes les lignes émises dans un bloc :</p>
+
+  <pre><code><span class="k">using</span> (logger.BeginScope(<span class="k">new</span> <span class="h">Dictionary</span>&lt;<span class="k">string</span>, <span class="k">object</span>&gt; { [<span class="o">"CommandeId"</span>] = id }))
+{
+    logger.LogInformation(<span class="o">"Début du traitement"</span>);
+    <span class="k">await</span> EtapeUnAsync();           <span class="c">// ses logs porteront aussi CommandeId</span>
+    logger.LogInformation(<span class="o">"Terminé"</span>);
+}</code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Scoped par défaut, Singleton seulement si thread-safe. Jamais un Scoped
+    dans un Singleton. <code>IHttpClientFactory</code>, jamais <code>new HttpClient()</code>. Options
+    typées et <code>ValidateOnStart()</code>. Logs structurés avec des paramètres nommés, jamais
+    interpolés.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Observer les durées de vie</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Crée trois classes identiques portant un <code>Guid</code>, enregistre-les respectivement en
+      Singleton, Scoped et Transient. Expose un endpoint qui injecte chacune deux fois et renvoie les
+      six identifiants. Appelle-le deux fois. Prédis puis vérifie lesquels changent.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">MSingleton</span> { <span class="k">public</span> <span class="h">Guid</span> Id { <span class="k">get</span>; } = <span class="h">Guid</span>.NewGuid(); }
+<span class="k">public class</span> <span class="h">MScoped</span>    { <span class="k">public</span> <span class="h">Guid</span> Id { <span class="k">get</span>; } = <span class="h">Guid</span>.NewGuid(); }
+<span class="k">public class</span> <span class="h">MTransient</span> { <span class="k">public</span> <span class="h">Guid</span> Id { <span class="k">get</span>; } = <span class="h">Guid</span>.NewGuid(); }
+
+builder.Services.AddSingleton&lt;<span class="h">MSingleton</span>&gt;();
+builder.Services.AddScoped&lt;<span class="h">MScoped</span>&gt;();
+builder.Services.AddTransient&lt;<span class="h">MTransient</span>&gt;();
+
+app.MapGet(<span class="o">"/vies"</span>, (<span class="h">MSingleton</span> s1, <span class="h">MSingleton</span> s2,
+                    <span class="h">MScoped</span> c1,    <span class="h">MScoped</span> c2,
+                    <span class="h">MTransient</span> t1, <span class="h">MTransient</span> t2) =&gt; <span class="k">new</span>
+{
+    singleton = <span class="k">new</span>[] { s1.Id, s2.Id },
+    scoped    = <span class="k">new</span>[] { c1.Id, c2.Id },
+    transient = <span class="k">new</span>[] { t1.Id, t2.Id }
+});</code></pre>
+        <p>Sur deux appels successifs :</p>
+        <ul>
+          <li><strong>singleton</strong> : les 4 valeurs (2 par appel × 2 appels) sont identiques.</li>
+          <li><strong>scoped</strong> : identiques <em>dans</em> un appel, différentes entre les deux.</li>
+          <li><strong>transient</strong> : les 4 sont différentes.</li>
+        </ul>
+        <p>Le « scope » d'ASP.NET Core est créé au début de chaque requête HTTP et libéré à la fin. C'est
+        pour ça que <code>Scoped</code> ≈ « par requête » — mais c'est en réalité « par scope », ce qui
+        compte quand on en crée un à la main dans une tâche de fond.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Provoquer une dépendance captive</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée un service <code>Compteur</code> (Scoped) et un service <code>Rapporteur</code> (Singleton)
+      qui en dépend. Lance l'application. Que se passe-t-il ? Puis enregistre <code>Rapporteur</code> en
+      Scoped et observe. Enfin, fais-le fonctionner en Singleton correctement.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>builder.Services.AddScoped&lt;<span class="h">Compteur</span>&gt;();
+builder.Services.AddSingleton&lt;<span class="h">Rapporteur</span>&gt;();   <span class="c">// Rapporteur(Compteur c)</span></code></pre>
+        <p>L'application <strong>refuse de démarrer</strong> :</p>
+        <pre><code><span class="o">System.AggregateException: Some services are not able to be constructed</span>
+<span class="o">  Cannot consume scoped service 'Compteur' from singleton 'Rapporteur'.</span></code></pre>
+        <p>Cette validation est active en Development. On peut la forcer partout :</p>
+        <pre><code>builder.Host.UseDefaultServiceProvider(o =&gt;
+{
+    o.ValidateScopes = <span class="k">true</span>;
+    o.ValidateOnBuild = <span class="k">true</span>;
+});</code></pre>
+        <p>La solution correcte : le singleton ne <em>garde</em> pas le service scoped, il le demande à
+        chaque usage, dans un scope frais.</p>
+        <pre><code><span class="k">public class</span> <span class="h">Rapporteur</span>(<span class="h">IServiceScopeFactory</span> fabrique)
+{
+    <span class="k">public int</span> Mesurer()
+    {
+        <span class="k">using var</span> scope = fabrique.CreateScope();
+        <span class="k">var</span> compteur = scope.ServiceProvider.GetRequiredService&lt;<span class="h">Compteur</span>&gt;();
+        <span class="k">return</span> compteur.Valeur;
+    }   <span class="c">// scope libéré → compteur libéré</span>
+}</code></pre>
+        <p>Un mot sur la gravité réelle. Si le service captif était un <code>DbContext</code>, le
+        singleton le garderait ouvert pendant des semaines : la connexion n'est jamais rendue au pool, le
+        cache de suivi d'entités grossit sans fin (fuite mémoire), et deux requêtes concurrentes
+        l'utilisant en même temps déclenchent
+        <code>A second operation was started on this context instance before a previous operation
+        completed</code>. Le message d'erreur au démarrage est un cadeau.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Configuration typée et validée</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Configure une section <code>Paiement</code> avec <code>ClePublique</code> (requis),
+      <code>Devise</code> (3 lettres majuscules) et <code>MontantMaximum</code> (entre 1 et 10 000).
+      Lie-la à une classe typée, valide-la au démarrage. Vérifie qu'une valeur invalide empêche
+      l'application de se lancer. Puis surcharge <code>Devise</code> par une variable d'environnement.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">PaiementOptions</span>
+{
+    <span class="k">public const string</span> Section = <span class="o">"Paiement"</span>;
+
+    [<span class="h">Required</span>]
+    <span class="k">public required string</span> ClePublique { <span class="k">get</span>; <span class="k">init</span>; }
+
+    [<span class="h">RegularExpression</span>(<span class="o">"^[A-Z]{3}$"</span>, ErrorMessage = <span class="o">"3 lettres majuscules (EUR, USD…)"</span>)]
+    <span class="k">public required string</span> Devise { <span class="k">get</span>; <span class="k">init</span>; }
+
+    [<span class="h">Range</span>(<span class="n">1</span>, <span class="n">10_000</span>)]
+    <span class="k">public decimal</span> MontantMaximum { <span class="k">get</span>; <span class="k">init</span>; }
+}</code></pre>
+        <pre><code><span class="c">// appsettings.json</span>
+<span class="o">"Paiement"</span>: {
+  <span class="o">"ClePublique"</span>: <span class="o">"pk_test_123"</span>,
+  <span class="o">"Devise"</span>: <span class="o">"EUR"</span>,
+  <span class="o">"MontantMaximum"</span>: <span class="n">5000</span>
+}</code></pre>
+        <pre><code>builder.Services
+    .AddOptions&lt;<span class="h">PaiementOptions</span>&gt;()
+    .Bind(builder.Configuration.GetSection(<span class="h">PaiementOptions</span>.Section))
+    .ValidateDataAnnotations()
+    .Validate(o =&gt; o.ClePublique.StartsWith(<span class="o">"pk_"</span>),
+              <span class="o">"La clé publique doit commencer par pk_"</span>)   <span class="c">// règle métier</span>
+    .ValidateOnStart();</code></pre>
+        <p>Avec <code>"Devise": "euro"</code>, le démarrage échoue :</p>
+        <pre><code><span class="o">OptionsValidationException: DataAnnotation validation failed for 'PaiementOptions'</span>
+<span class="o">  members: 'Devise' with the error: '3 lettres majuscules (EUR, USD…)'.</span></code></pre>
+        <p>Surcharge par variable d'environnement, sans toucher au fichier :</p>
+        <pre><code><span class="p">$</span> <span class="k">export</span> Paiement__Devise=USD
+<span class="p">$</span> <span class="k">dotnet run</span></code></pre>
+        <p>Le double underscore remplace le <code>:</code> hiérarchique, parce que <code>:</code> n'est
+        pas un caractère valide dans un nom de variable d'environnement sous Linux. C'est ce mécanisme
+        qui rend une image Docker configurable sans rebuild.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Client HTTP typé et résilient</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée un <code>ClientGithub</code> typé qui récupère les infos d'un dépôt via
+      <code>https://api.github.com/repos/{owner}/{repo}</code>. Configure l'URL de base et l'en-tête
+      <code>User-Agent</code> (obligatoire chez GitHub) à l'enregistrement. Expose un endpoint qui
+      l'utilise.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public record</span> <span class="h">Depot</span>(
+    [<span class="k">property</span>: <span class="h">JsonPropertyName</span>(<span class="o">"full_name"</span>)] <span class="k">string</span> NomComplet,
+    [<span class="k">property</span>: <span class="h">JsonPropertyName</span>(<span class="o">"stargazers_count"</span>)] <span class="k">int</span> Etoiles,
+    [<span class="k">property</span>: <span class="h">JsonPropertyName</span>(<span class="o">"description"</span>)] <span class="k">string</span>? Description);
+
+<span class="k">public class</span> <span class="h">ClientGithub</span>(<span class="h">HttpClient</span> http, <span class="h">ILogger</span>&lt;<span class="h">ClientGithub</span>&gt; logger)
+{
+    <span class="k">public async</span> <span class="h">Task</span>&lt;<span class="h">Depot</span>?&gt; ObtenirDepotAsync(
+        <span class="k">string</span> owner, <span class="k">string</span> repo, <span class="h">CancellationToken</span> ct)
+    {
+        logger.LogInformation(<span class="o">"Appel GitHub {Owner}/{Repo}"</span>, owner, repo);
+
+        <span class="k">var</span> reponse = <span class="k">await</span> http.GetAsync(<span class="o">$"repos/{owner}/{repo}"</span>, ct);
+
+        <span class="k">if</span> (reponse.StatusCode == <span class="h">HttpStatusCode</span>.NotFound) <span class="k">return null</span>;
+        reponse.EnsureSuccessStatusCode();
+
+        <span class="k">return await</span> reponse.Content.ReadFromJsonAsync&lt;<span class="h">Depot</span>&gt;(ct);
+    }
+}</code></pre>
+        <pre><code>builder.Services.AddHttpClient&lt;<span class="h">ClientGithub</span>&gt;(c =&gt;
+{
+    c.BaseAddress = <span class="k">new</span> <span class="h">Uri</span>(<span class="o">"https://api.github.com/"</span>);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(<span class="o">"TutoDotnet/1.0"</span>);
+    c.Timeout = <span class="h">TimeSpan</span>.FromSeconds(<span class="n">10</span>);
+})
+.AddStandardResilienceHandler();   <span class="c">// retry + circuit breaker + timeout</span>
+
+app.MapGet(<span class="o">"/depots/{owner}/{repo}"</span>,
+    <span class="k">async</span> (<span class="k">string</span> owner, <span class="k">string</span> repo, <span class="h">ClientGithub</span> gh, <span class="h">CancellationToken</span> ct) =&gt;
+        <span class="k">await</span> gh.ObtenirDepotAsync(owner, repo, ct) <span class="k">is</span> { } d
+            ? <span class="h">Results</span>.Ok(d)
+            : <span class="h">Results</span>.NotFound());</code></pre>
+        <p>Trois détails qui font la qualité. <code>AddHttpClient&lt;T&gt;</code> enregistre
+        <code>ClientGithub</code> comme <em>Transient</em> et lui injecte un <code>HttpClient</code>
+        adossé à un handler mutualisé et recyclé toutes les 2 minutes — pas d'épuisement de sockets, pas
+        de DNS figé.</p>
+        <p>Le 404 est traité comme un cas métier normal (retourner null) plutôt qu'une exception : une
+        ressource absente n'est pas une panne. Enfin, <code>[property: JsonPropertyName]</code> est
+        nécessaire sur un record positionnel pour cibler la propriété générée plutôt que le paramètre du
+        constructeur.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Journalisation exploitable</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Un service de paiement journalise ainsi. Identifie les <strong>cinq</strong> problèmes, puis
+      réécris-le.</p>
+      <pre><code><span class="k">public class</span> <span class="h">ServicePaiement</span>
+{
+    <span class="k">private static readonly</span> <span class="h">ILogger</span> Log = <span class="h">LoggerFactory</span>.Create(b =&gt; b.AddConsole())
+                                                    .CreateLogger(<span class="o">"Paiement"</span>);
+
+    <span class="k">public void</span> Payer(<span class="k">string</span> carte, <span class="k">string</span> cvv, <span class="k">decimal</span> montant, <span class="k">int</span> clientId)
+    {
+        Log.LogInformation(<span class="o">$"Paiement de {montant} par carte {carte} (cvv {cvv})"</span>);
+
+        <span class="k">try</span> { Traiter(); }
+        <span class="k">catch</span> (<span class="h">Exception</span> ex)
+        {
+            Log.LogError(<span class="o">"Erreur : "</span> + ex.Message);
+            <span class="k">throw</span> ex;
+        }
+    }
+}</code></pre>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <ol>
+          <li><strong>Fuite de données sensibles.</strong> Le numéro de carte et le CVV partent dans les
+          logs. C'est une violation PCI-DSS caractérisée. Le CVV ne doit jamais être stocké nulle part,
+          même transitoirement.</li>
+          <li><strong>Logger statique construit à la main.</strong> Il ignore la configuration de
+          l'application, les filtres de niveau, et tous les puits de sortie configurés. Il faut injecter
+          <code>ILogger&lt;ServicePaiement&gt;</code>.</li>
+          <li><strong>Message interpolé.</strong> <code>$"..."</code> aplatit tout en texte : plus aucun
+          champ n'est requêtable, et le coût de formatage est payé même si le niveau Information est
+          désactivé.</li>
+          <li><strong>Exception perdue.</strong> <code>LogError("..." + ex.Message)</code> jette la pile
+          d'appels. La surcharge <code>LogError(ex, "...")</code> existe précisément pour ça.</li>
+          <li><strong><code>throw ex;</code></strong> réinitialise la pile d'appels : la trace pointera
+          sur cette ligne au lieu du vrai coupable. Il faut écrire <code>throw;</code> tout court.</li>
+        </ol>
+        <pre><code><span class="k">public class</span> <span class="h">ServicePaiement</span>(<span class="h">ILogger</span>&lt;<span class="h">ServicePaiement</span>&gt; logger)
+{
+    <span class="k">public void</span> Payer(<span class="k">string</span> carte, <span class="k">string</span> cvv, <span class="k">decimal</span> montant, <span class="k">int</span> clientId)
+    {
+        <span class="c">// Seuls les 4 derniers chiffres, jamais le CVV</span>
+        <span class="k">string</span> masque = <span class="o">$"****{carte[^4..]}"</span>;
+
+        <span class="k">using</span> (logger.BeginScope(<span class="k">new</span> <span class="h">Dictionary</span>&lt;<span class="k">string</span>, <span class="k">object</span>&gt;
+               {
+                   [<span class="o">"ClientId"</span>] = clientId,
+                   [<span class="o">"CarteMasquee"</span>] = masque
+               }))
+        {
+            logger.LogInformation(<span class="o">"Paiement initié pour {Montant:C}"</span>, montant);
+
+            <span class="k">try</span>
+            {
+                Traiter();
+                logger.LogInformation(<span class="o">"Paiement accepté"</span>);
+            }
+            <span class="k">catch</span> (<span class="h">Exception</span> ex)
+            {
+                logger.LogError(ex, <span class="o">"Échec du paiement de {Montant:C}"</span>, montant);
+                <span class="k">throw</span>;                 <span class="c">// pile préservée</span>
+            }
+        }
+    }
+}</code></pre>
+        <p>Le <code>BeginScope</code> attache <code>ClientId</code> et <code>CarteMasquee</code> à
+        <em>toutes</em> les lignes émises dans le bloc, y compris celles des méthodes appelées. Tu peux
+        ensuite reconstituer l'intégralité d'une tentative de paiement en filtrant sur
+        <code>ClientId = 42</code>, sans avoir répété le champ dans chaque appel.</p>
+        <p>Sur la performance : <code>logger.LogDebug("Valeur {V}", CalculCoûteux())</code> évalue
+        <code>CalculCoûteux()</code> même si Debug est désactivé. Protège-toi avec
+        <code>if (logger.IsEnabled(LogLevel.Debug))</code>, ou utilise les
+        <em>source-generated loggers</em> (<code>[LoggerMessage]</code>) qui compilent le formatage à
+        l'avance et sont l'approche recommandée sur les chemins chauds.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="06-aspnet-core.html"><span class="dir">← Thème précédent</span><span class="lbl">06 · ASP.NET Core : API web</span></a>
+    <a class="next" href="08-ef-core.html"><span class="dir">Thème suivant →</span><span class="lbl">08 · Entity Framework Core</span></a>
+  </div>
+
+</div>
+</body>
+</html>
