@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 02 · La branche disparue</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 02 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 02</span>
+    <h1>La branche disparue</h1>
+    <p class="lead">Trois semaines de travail supprimées avec la branche. Et cette fois, le reflog
+    a été effacé : la solution du défi 01 ne fonctionne plus.</p>
+    <div class="meta">
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <span>· 20 min ·</span>
+      <span>Compétence : <strong>git fsck</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Trois semaines de travail sur une branche <code>experimental/tri-rapide</code> : une
+  implémentation de tri, puis une version optimisée 12× plus rapide, puis les benchmarks qui
+  le prouvent.</p>
+
+  <p>Camille a fusionné… ou du moins elle <em>croyait</em> avoir fusionné. Elle a fait :</p>
+  <pre><code><span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git branch</span> -D experimental/tri-rapide</code></pre>
+
+  <p>Puis, pour « nettoyer le dépôt », elle a lancé une commande trouvée sur un forum :</p>
+  <pre><code><span class="p">$</span> <span class="k">git reflog</span> expire --expire=now --all</code></pre>
+
+  <p>Résultat : la branche n'existe plus, et <strong><code>git reflog</code> est vide</strong>.
+  La technique du défi 01 ne fonctionne pas ici.</p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline      <span class="c"># 2 commits, aucune trace du tri rapide</span>
+<span class="p">$</span> <span class="k">git branch</span> -a          <span class="c"># seulement main</span>
+<span class="p">$</span> <span class="k">git reflog</span>             <span class="c"># VIDE</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <ol>
+      <li>Retrouve les 3 commits perdus <strong>sans reflog</strong>.</li>
+      <li>Identifie lequel est le sommet de l'ancienne branche (celui qui contient <code>BENCH.md</code>).</li>
+      <li>Recrée une branche <code>sauvetage/tri-rapide</code> pointant exactement dessus.</li>
+      <li>Vérifie que <code>tri.py</code> contient bien la version optimisée (<code>tri_rapide_v2</code>).</li>
+    </ol>
+  </div>
+
+  <div class="danger">
+    <strong>Ne lance surtout pas <code>git gc --prune=now</code></strong> avant d'avoir récupéré :
+    ça détruirait définitivement les objets orphelins.
+  </div>
+
+  <h2>Indices</h2>
+  <p>À n'ouvrir qu'en cas de blocage.</p>
+
+  <details class="indice"><summary>Indice 1</summary>
+    <p>Les commits sont toujours physiquement présents dans <code>.git/objects/</code>. Ce qui a
+    disparu, ce sont les <strong>références</strong> qui pointaient vers eux. Un commit sans
+    référence est dit <em>dangling</em> (orphelin, « qui pend »).</p>
+  </details>
+
+  <details class="indice"><summary>Indice 2</summary>
+    <p>Git dispose d'un vérificateur d'intégrité de la base d'objets, capable de lister tout ce
+    qui n'est atteignable depuis aucune référence. Cherche du côté de <code>git fsck</code>.</p>
+  </details>
+
+  <details class="indice"><summary>Indice 3</summary>
+    <p><code>git fsck --lost-found</code> liste les objets orphelins. Tu obtiendras plusieurs
+    hashes : utilise <code>git show &lt;hash&gt;</code> ou <code>git log &lt;hash&gt;</code> pour
+    identifier lequel est le bon sommet.</p>
+  </details>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Quelle est la différence entre un commit <em>supprimé</em> et un commit <em>inatteignable</em> ?</li>
+    <li><code>git fsck</code> te montre aussi des <code>dangling blob</code> et <code>dangling tree</code>. Pourquoi ?</li>
+    <li>Quelle commande aurait, cette fois pour de bon, détruit ce travail ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git log</span> --oneline sauvetage/tri-rapide | wc -l    <span class="c"># → 5</span>
+<span class="p">$</span> <span class="k">git show</span> sauvetage/tri-rapide:BENCH.md            <span class="c"># → les benchmarks</span>
+<span class="p">$</span> <span class="k">git show</span> sauvetage/tri-rapide:tri.py | grep v2    <span class="c"># → la version optimisée</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 02</code></pre>
+
+  <div class="pager">
+    <a href="../01-commits-fantomes/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">01 · Les commits fantômes</span></a>
+    <a class="next" href="../03-conflit-triple/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">03 · Le conflit à trois têtes</span></a>
+  </div>
+
+</div>
+</body>
+</html>

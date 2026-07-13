@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 03 · Le conflit à trois têtes</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 03 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 03</span>
+    <h1>Le conflit à trois têtes</h1>
+    <p class="lead">Un seul merge, trois conflits de natures différentes. Et pour chacun, la bonne
+    réponse n'est <em>aucune</em> des deux versions telles quelles.</p>
+    <div class="meta">
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <span>· 25 min ·</span>
+      <span>Compétence : <strong>résolution de conflits</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Deux branches ont divergé, et chacune a touché les mêmes fichiers de façons incompatibles.</p>
+  <ul>
+    <li>Sur <code>main</code> : un refactoring a <strong>déplacé</strong> <code>config.yml</code> vers
+    <code>config/app.yml</code>, <strong>supprimé</strong> <code>LICENSE.txt</code>, et ajouté du
+    logging dans <code>deploy.py</code>.</li>
+    <li>Sur <code>feature/production</code> : la config de prod a été écrite dans <code>config.yml</code>
+    (à son ancien emplacement), <code>LICENSE.txt</code> a été <strong>modifié</strong> (passage en
+    Apache 2.0), et <code>deploy.py</code> a reçu un <code>verifier_sante()</code>.</li>
+  </ul>
+  <p>Tu dois fusionner <code>feature/production</code> dans <code>main</code>. Trois conflits de
+  <strong>natures différentes</strong> t'attendent — et les résoudre demande de comprendre lequel
+  est lequel.</p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all
+<span class="p">$</span> <span class="k">git merge</span> feature/production      <span class="c"># ça part en fumée</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <p>Produis un merge commit sur <code>main</code> respectant ces règles métier :</p>
+    <div class="table-scroll">
+    <table>
+      <thead><tr><th>Fichier</th><th>Résultat attendu</th></tr></thead>
+      <tbody>
+        <tr><td><code>config/app.yml</code></td><td>Existe. Contient les <strong>valeurs de production</strong>
+        (<code>timeout: 120</code>, <code>retries: 5</code>, <code>host: prod.exemple.fr</code>)
+        <strong>et</strong> la clé <code>tls: true</code> venue de <code>main</code>.
+        <code>config.yml</code> ne doit plus exister nulle part.</td></tr>
+        <tr><td><code>LICENSE.txt</code></td><td>Reste <strong>supprimé</strong>. La décision de
+        <code>main</code> prime : le projet abandonne le fichier de licence à la racine.</td></tr>
+        <tr><td><code>deploy.py</code></td><td>Contient <strong>les deux</strong> ajouts : le
+        <code>log("deploiement")</code> de <code>main</code> <strong>et</strong> le
+        <code>verifier_sante()</code> de la feature, et affiche <code>"v2 - production"</code>.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li>Un seul merge commit à l'arrivée. Pas de <code>--squash</code>, pas de rebase.</li>
+    <li>Interdit d'utiliser <code>-X ours</code> / <code>-X theirs</code> : chaque conflit se résout
+    à la main, parce que le bon résultat n'est <em>aucune</em> des deux versions telles quelles.</li>
+  </ul>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Git annonce <code>CONFLICT (modify/delete)</code> pour deux fichiers. Qu'est-ce que ça
+    signifie exactement, et pourquoi Git ne peut-il pas trancher seul ?</li>
+    <li>Pourquoi Git n'a-t-il <strong>pas</strong> détecté que <code>config.yml</code> →
+    <code>config/app.yml</code> était un renommage ? Que se serait-il passé si le contenu n'avait
+    pas changé en même temps ?</li>
+    <li>Pendant ce merge, à quoi correspondent <code>--ours</code> et <code>--theirs</code> ?
+    (Et en quoi cela différerait-il pendant un rebase ?)</li>
+    <li>Comment <code>git status</code> distingue-t-il « both modified », « deleted by us » et
+    « deleted by them » ?</li>
+  </ul>
+
+  <h2>Commandes utiles</h2>
+  <pre><code><span class="p">$</span> <span class="k">git status</span>                       <span class="c"># lis attentivement les catégories de conflit</span>
+<span class="p">$</span> <span class="k">git log</span> --merge -p &lt;fichier&gt;     <span class="c"># les commits qui ont causé le conflit</span>
+<span class="p">$</span> <span class="k">git checkout</span> --ours &lt;fichier&gt;    <span class="c"># (ici : à comprendre, pas forcément à utiliser)</span>
+<span class="p">$</span> <span class="k">git merge</span> --abort                <span class="c"># repartir de zéro autant de fois que nécessaire</span></code></pre>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git log</span> --oneline -1             <span class="c"># un commit de merge</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -p HEAD | grep -c parent      <span class="c"># → 2 parents</span>
+<span class="p">$</span> <span class="k">test</span> ! -f config.yml &amp;&amp; <span class="k">echo</span> <span class="o">"config.yml bien absent"</span>
+<span class="p">$</span> <span class="k">test</span> ! -f LICENSE.txt &amp;&amp; <span class="k">echo</span> <span class="o">"LICENSE.txt bien supprimé"</span>
+<span class="p">$</span> <span class="k">grep</span> -q <span class="o">"tls: true"</span> config/app.yml &amp;&amp; <span class="k">grep</span> -q <span class="o">"prod.exemple.fr"</span> config/app.yml
+<span class="p">$</span> <span class="k">grep</span> -q verifier_sante deploy.py &amp;&amp; <span class="k">grep</span> -q <span class="o">"log("</span> deploy.py</code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 03</code></pre>
+
+  <div class="pager">
+    <a href="../02-branche-disparue/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">02 · La branche disparue</span></a>
+    <a class="next" href="../04-historique-sale/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">04 · L'historique honteux</span></a>
+  </div>
+
+</div>
+</body>
+</html>

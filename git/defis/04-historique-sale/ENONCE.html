@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 04 · L'historique honteux</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 04 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 04</span>
+    <h1>L'historique honteux</h1>
+    <p class="lead">Huit commits nommés « wip », « typo », « aaa ». Le code marche, mais personne
+    ne relira ça. Transforme-le en une histoire lisible.</p>
+    <div class="meta">
+      <span class="stars">★★<span class="off">★★★</span></span>
+      <span>· 20 min ·</span>
+      <span>Compétence : <strong>rebase interactif</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Ta branche <code>feature/panier</code> est fonctionnelle. Mais l'historique est une catastrophe
+  (du plus récent au plus ancien) :</p>
+
+  <pre><code>aaa
+feat: calcul TVA
+fix typo encore
+wip total
+debug temporaire NE PAS GARDER
+typo
+ajoute methode ajouter
+wip</code></pre>
+
+  <p>Ton tech lead a été clair : <em>« Je ne relis pas ça. Reviens quand l'historique raconte une
+  histoire. »</em></p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git switch</span> feature/panier
+<span class="p">$</span> <span class="k">git log</span> --oneline main..feature/panier    <span class="c"># 8 commits chaotiques</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <p>Réécris les 8 commits de <code>feature/panier</code> pour n'en garder que <strong>deux</strong>,
+    dans cet ordre :</p>
+    <ol>
+      <li><code>feat(panier): implemente le panier d'achat</code> — contient tout <code>panier.py</code>
+      (ajouter, supprimer, total), y compris les corrections de typo qui étaient éparpillées dans
+      des commits séparés.</li>
+      <li><code>feat(tva): ajoute le calcul de la TVA</code> — contient <code>tva.py</code>.</li>
+    </ol>
+    <p>Et surtout :</p>
+    <ul>
+      <li>Le commit <code>debug temporaire NE PAS GARDER</code> doit <strong>disparaître</strong> de
+      l'historique, et le fichier <code>debug.py</code> ne doit plus exister dans aucun commit de la branche.</li>
+      <li>Le contenu final de <code>panier.py</code> doit être <strong>identique</strong> à ce qu'il est aujourd'hui.</li>
+    </ul>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li>Un seul <code>git rebase -i</code>, si possible.</li>
+    <li>Ne touche pas à <code>main</code>.</li>
+    <li>L'ordre final doit être : panier <strong>puis</strong> TVA. Or aujourd'hui,
+    <code>feat: calcul TVA</code> n'est pas le dernier commit… il va falloir <strong>réordonner</strong>.</li>
+  </ul>
+
+  <h2>Indices</h2>
+
+  <details class="indice"><summary>Quelle action pour quel commit ?</summary>
+    <p>Tu vas avoir besoin de quatre verbes du rebase interactif :</p>
+    <ul>
+      <li><code>pick</code> (garder),</li>
+      <li><code>squash</code> ou <code>fixup</code> (fondre dans le commit du dessus — lequel garde le message ?),</li>
+      <li><code>reword</code> (renommer),</li>
+      <li><code>drop</code> (supprimer).</li>
+    </ul>
+    <p>Et souviens-toi que <strong>déplacer une ligne dans l'éditeur réordonne les commits</strong>.</p>
+  </details>
+
+  <details class="indice"><summary>Attention au piège</summary>
+    <p>Le commit <code>aaa</code> ajoute une ligne à <code>panier.py</code> alors qu'il arrive
+    <em>après</em> <code>feat: calcul TVA</code>. Si tu le remontes pour le fusionner dans le commit
+    du panier, réfléchis à l'ordre dans lequel Git rejoue les commits — et à ce qui se passe si
+    <code>tva.py</code> n'existe pas encore.</p>
+  </details>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Quelle est la différence exacte entre <code>squash</code> et <code>fixup</code> ?</li>
+    <li>Pourquoi les hashes des commits changent-ils tous, même celui que tu as gardé en <code>pick</code> ?</li>
+    <li>Cette réécriture serait-elle acceptable si la branche avait déjà été poussée et qu'un
+    collègue travaillait dessus ? Pourquoi ?</li>
+    <li>Si tu te trompes en plein rebase, quelles sont tes deux portes de sortie ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git log</span> --oneline main..HEAD | wc -l          <span class="c"># → 2</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline main..HEAD                  <span class="c"># panier avant tva</span>
+<span class="p">$</span> <span class="k">git log</span> --all --oneline -- debug.py | wc -l   <span class="c"># → 0</span>
+<span class="p">$</span> <span class="k">test</span> ! -f debug.py &amp;&amp; <span class="k">echo</span> <span class="o">"debug.py absent du disque"</span>
+<span class="p">$</span> <span class="k">grep</span> -c <span class="o">"def"</span> panier.py                       <span class="c"># le contenu est complet</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 04</code></pre>
+
+  <div class="pager">
+    <a href="../03-conflit-triple/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">03 · Le conflit à trois têtes</span></a>
+    <a class="next" href="../05-secret-fuite/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">05 · La clé qui fuit</span></a>
+  </div>
+
+</div>
+</body>
+</html>

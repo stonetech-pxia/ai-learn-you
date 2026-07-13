@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Rebase &amp; réécriture d'historique — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 03 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 03</span>
+    <h1>Rebase &amp; réécriture d'historique</h1>
+    <p class="lead">Le rebase déplace ou réécrit des commits pour produire un historique propre et linéaire.
+    Puissant, indispensable en entreprise — et à manier avec une règle d'or que l'on martèlera ici.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong>Rebase = recopier des commits</strong> sur une nouvelle base : <code>git rebase main</code>
+      rejoue tes commits au sommet de main. Nouveaux hashes = nouveaux commits, historique linéaire.</li>
+      <li><strong>⚖️ Règle d'or</strong> : ne jamais rebaser des commits déjà poussés et partagés.
+      On rebase ce qui est à soi, on merge ce qui est partagé.</li>
+      <li><strong>Rebase interactif</strong> (<code>git rebase -i HEAD~n</code>) : <code>pick</code> garder,
+      <code>reword</code> changer le message, <code>edit</code> modifier le contenu, <code>squash</code>/<code>fixup</code>
+      fusionner dans le précédent (fixup jette le message), <code>drop</code> supprimer. Réordonner les lignes
+      réordonne les commits.</li>
+      <li><strong><code>git commit --amend</code></strong> : corrige le dernier commit (message ou contenu,
+      <code>--no-edit</code> pour garder le message). Même règle d'or.</li>
+      <li><strong>Combo pro</strong> : <code>git commit --fixup &lt;hash&gt;</code> puis
+      <code>git rebase -i --autosquash</code> — Git place le correctif tout seul sous sa cible.</li>
+      <li><strong>Conflits en rebase</strong> : résoudre, <code>git add</code>, <code>git rebase --continue</code>
+      (ou <code>--abort</code>). Attention : <em>ours/theirs sont inversés</em> par rapport au merge
+      (ours = la base, theirs = ton commit rejoué).</li>
+      <li><strong><code>--onto</code></strong> : <code>git rebase --onto main ancienne-base feature</code> =
+      « prends les commits de feature après ancienne-base et pose-les sur main ».</li>
+      <li><strong>Filet de sécurité</strong> : un rebase raté se rattrape avec <code>git reflog</code> +
+      <code>git reset --hard HEAD@{1}</code>.</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#idee">L'idée : recopier des commits</a></li>
+      <li><a href="#merge-vs-rebase">Rebase vs merge</a></li>
+      <li><a href="#regle-or">La règle d'or</a></li>
+      <li><a href="#interactif">Rebase interactif</a></li>
+      <li><a href="#amend">amend &amp; fixup</a></li>
+      <li><a href="#autosquash">Autosquash</a></li>
+      <li><a href="#onto">--onto &amp; conflits</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="idee">L'idée fondamentale : recopier des commits sur une nouvelle base</h2>
+  <p>Un rebase prend une série de commits et les <strong>rejoue un par un</strong> à partir d'un nouveau
+  point de départ. Techniquement, Git ne « déplace » pas les commits : il en crée de <strong>nouveaux</strong>
+  (nouveaux hashes) avec le même contenu, sur la nouvelle base, puis déplace le pointeur de branche.</p>
+
+  <pre><code><span class="c">Avant :</span>
+<span class="c">              ┌── C ── D   (feature)</span>
+<span class="c">   A ── B ────┤</span>
+<span class="c">              └── E ── F   (main)</span>
+
+<span class="p">$</span> <span class="k">git switch</span> feature
+<span class="p">$</span> <span class="k">git rebase</span> main
+
+<span class="c">Après :  C et D sont recopiés (→ C' et D') au sommet de main</span>
+<span class="c">   A ── B ── E ── F ── C' ── D'   (feature)</span>
+<span class="c">                  ▲</span>
+<span class="c">                 main</span></code></pre>
+
+  <p>Résultat : un historique <strong>linéaire</strong>, comme si tu avais commencé ton travail à partir de
+  la dernière version de <code>main</code>. Pas de merge commit, pas de bulle.</p>
+
+  <div class="warn">
+    <strong>Nouveaux hashes = nouveaux commits.</strong> C' et D' ne sont pas C et D : mêmes changements,
+    identité différente. C'est toute la source de la règle d'or ci-dessous.
+  </div>
+
+  <h2 id="merge-vs-rebase">Rebase ou merge ? Le vrai arbitrage</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th></th><th>Merge</th><th>Rebase</th></tr></thead>
+    <tbody>
+      <tr><td>Historique</td><td>Préserve la réalité (bulles de branches)</td><td>Linéaire, réécrit</td></tr>
+      <tr><td>Traçabilité</td><td>On voit quand/comment les branches ont convergé</td><td>On perd la trace des branches</td></tr>
+      <tr><td>Hashes</td><td>Conservés</td><td>Réécrits</td></tr>
+      <tr><td>Conflits</td><td>Résolus 1 fois, dans le merge commit</td><td>Potentiellement à chaque commit rejoué</td></tr>
+      <tr><td>Idéal pour</td><td>Intégrer une branche partagée / publique</td><td>Nettoyer <em>ta</em> branche locale avant de la partager</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="tip">
+    <strong>Doctrine courante en équipe.</strong> <em>Rebase en local</em> pour ranger ta branche
+    (regrouper les commits, corriger les messages), <em>puis merge</em> (souvent en <code>--no-ff</code> ou
+    via une Pull Request) pour l'intégrer à <code>main</code>. On rebase ce qui est à soi, on merge ce qui
+    est partagé.
+  </div>
+
+  <h2 id="regle-or">⚖️ La règle d'or du rebase</h2>
+  <div class="danger">
+    <strong>Ne jamais rebaser des commits déjà poussés et partagés</strong> (par ex. sur <code>main</code>
+    ou toute branche que d'autres ont récupérée). Réécrire l'historique change les hashes ; les collègues
+    qui avaient les anciens commits se retrouvent avec un historique divergent, des doublons et des
+    <code>push</code> refusés. Rebase librement tant que la branche est <strong>uniquement à toi et non
+    partagée</strong> (ou que ton équipe a convenu que cette branche de feature t'appartient).
+  </div>
+
+  <h2 id="interactif">Rebase interactif : l'outil de nettoyage</h2>
+  <p><code>git rebase -i</code> ouvre un éditeur listant les commits à retravailler, du plus ancien au plus
+  récent. Tu remplaces le mot-clé devant chaque ligne pour dire à Git quoi faire.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git rebase</span> -i HEAD~4      <span class="c"># retravaille les 4 derniers commits</span></code></pre>
+
+  <pre><code>pick  a1b2c3  Ajout formulaire
+pick  d4e5f6  Corrige typo
+pick  7a8b9c  wip
+pick  0d1e2f  Corrige typo (encore)
+
+<span class="c"># Commandes disponibles :</span>
+<span class="c"># p, pick   = garder tel quel</span>
+<span class="c"># r, reword = garder mais changer le MESSAGE</span>
+<span class="c"># e, edit   = s'arrêter pour modifier le CONTENU du commit</span>
+<span class="c"># s, squash = fusionner dans le commit précédent (garde les 2 messages)</span>
+<span class="c"># f, fixup  = comme squash mais JETTE le message de ce commit</span>
+<span class="c"># d, drop   = supprimer le commit</span>
+<span class="c"># (réordonner les lignes réordonne les commits)</span></code></pre>
+
+  <p>Exemple : regrouper les corrections de typo dans le commit du formulaire et jeter le « wip » :</p>
+  <pre><code>pick    a1b2c3  Ajout formulaire
+fixup   d4e5f6  Corrige typo
+fixup   0d1e2f  Corrige typo (encore)
+reword  7a8b9c  wip          <span class="c"># → renommé en "Validation des champs"</span></code></pre>
+
+  <p>À la sauvegarde, Git rejoue le plan. Résultat : un historique propre et lisible, prêt pour la revue.</p>
+
+  <div class="note">
+    <strong>Réordonner &amp; supprimer.</strong> Tu peux déplacer les lignes pour changer l'ordre des
+    commits, ou supprimer une ligne (équivalent de <code>drop</code>) pour éliminer un commit entièrement.
+    Attention aux dépendances entre commits, sinon conflits.
+  </div>
+
+  <h2 id="amend">Corriger le dernier commit : <code>--amend</code></h2>
+  <p>Besoin de corriger le commit que tu viens de faire (message oublié, fichier manquant) ?
+  <code>--amend</code> le remplace par un nouveau commit combinant l'ancien + tes ajustements.</p>
+  <pre><code><span class="p">$</span> <span class="k">git commit</span> --amend -m <span class="o">"Message corrigé"</span>      <span class="c"># change juste le message</span>
+
+<span class="p">$</span> <span class="k">git add</span> fichier-oublie.txt
+<span class="p">$</span> <span class="k">git commit</span> --amend --no-edit               <span class="c"># ajoute le fichier, garde le message</span></code></pre>
+  <div class="warn">
+    <code>--amend</code> réécrit le dernier commit (nouveau hash). Même règle d'or : ne l'utilise pas sur
+    un commit déjà poussé et partagé.
+  </div>
+
+  <h2 id="autosquash">Le combo pro : <code>--fixup</code> + <code>--autosquash</code></h2>
+  <p>Tu travailles sur une branche et tu repères un défaut dans un commit plus ancien. Plutôt que de créer
+  un commit « fix » qui pollue l'historique, marque-le comme correctif d'un commit précis :</p>
+  <pre><code><span class="p">$</span> <span class="k">git commit</span> --fixup a1b2c3      <span class="c"># crée un commit "fixup! Ajout formulaire"</span>
+<span class="c"># … continue à travailler …</span>
+<span class="p">$</span> <span class="k">git rebase</span> -i --autosquash a1b2c3~
+</code></pre>
+  <p>Avec <code>--autosquash</code>, Git réordonne <em>et</em> pré-marque automatiquement le commit fixup
+  juste sous sa cible avec l'action <code>fixup</code>. Tu n'as plus qu'à sauvegarder. Active-le par défaut :</p>
+  <pre><code><span class="p">$</span> <span class="k">git config</span> --global rebase.autosquash true</code></pre>
+
+  <h2 id="onto">Aller plus loin : <code>--onto</code>, poursuite &amp; conflits</h2>
+  <p>Pendant un rebase, chaque commit rejoué peut entrer en conflit. Le flux est le même qu'en merge, mais
+  répété commit par commit :</p>
+  <pre><code><span class="p">$</span> <span class="k">git rebase</span> main
+<span class="c"># CONFLICT sur un commit → résous les fichiers</span>
+<span class="p">$</span> <span class="k">git add</span> &lt;fichiers résolus&gt;
+<span class="p">$</span> <span class="k">git rebase</span> --continue         <span class="c"># passe au commit suivant</span>
+<span class="p">$</span> <span class="k">git rebase</span> --skip             <span class="c"># ignore le commit en cours (rare)</span>
+<span class="p">$</span> <span class="k">git rebase</span> --abort            <span class="c"># tout annuler, revenir à l'état initial</span></code></pre>
+
+  <div class="warn">
+    <strong>Inversion ours/theirs.</strong> En rebase, Git applique <em>tes</em> commits par-dessus la
+    branche cible ; du coup <code>--ours</code> désigne la branche <strong>de base</strong> et
+    <code>--theirs</code> désigne <strong>ton</strong> commit en cours de rejeu. C'est contre-intuitif :
+    vérifie toujours le contenu avant de valider.
+  </div>
+
+  <p><code>--onto</code> permet de rebaser une <em>tranche</em> précise de commits sur une nouvelle base —
+  typiquement pour extraire une sous-branche mal placée :</p>
+  <pre><code><span class="c"># Rejoue les commits de (base-actuelle .. HEAD) sur "main"</span>
+<span class="p">$</span> <span class="k">git rebase</span> --onto main ancienne-base feature</code></pre>
+  <p>Lecture : « prends les commits de <code>feature</code> qui viennent après <code>ancienne-base</code>,
+  et rejoue-les sur <code>main</code> ». Puissant pour recoller une branche greffée au mauvais endroit.</p>
+
+  <div class="tip">
+    <strong>Filet de sécurité.</strong> Un rebase raté n'est jamais définitif : <code>git reflog</code>
+    (thème 05) garde la trace de HEAD avant l'opération. <code>git reset --hard HEAD@{1}</code> te ramène
+    à l'état d'avant le rebase. Rebase sans peur, mais avec le reflog en tête.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 1</span><span class="ex-title">Linéariser une branche</span><span class="badge facile">Facile</span></div>
+      <p>Crée une divergence : <code>main</code> avance de 2 commits, ta branche <code>feature</code> de 2
+      autres. Rebase <code>feature</code> sur <code>main</code> et vérifie avec <code>git log --graph</code>
+      que l'historique est devenu linéaire (plus de bulle).</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git switch</span> feature
+<span class="p">$</span> <span class="k">git rebase</span> main
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all</code></pre>
+        <p>Les commits de <code>feature</code> apparaissent désormais <em>au-dessus</em> de ceux de
+        <code>main</code>, en ligne droite. Leurs hashes ont changé.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 2</span><span class="ex-title">Nettoyer avec un rebase interactif</span><span class="badge moyen">Moyen</span></div>
+      <p>Fais 4 commits : <code>"feature"</code>, <code>"typo"</code>, <code>"wip"</code>, <code>"typo2"</code>.
+      Avec <code>rebase -i HEAD~4</code>, regroupe les deux typos dans le commit "feature" (fixup), renomme
+      "wip" en un message clair, pour finir avec 2 commits propres.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git rebase</span> -i HEAD~4</code></pre>
+        <p>Dans l'éditeur :</p>
+        <pre><code>pick   xxxx  feature
+fixup  xxxx  typo
+fixup  xxxx  typo2
+reword xxxx  wip</code></pre>
+        <p>Sauvegarde ; Git te demandera le nouveau message pour l'ancien "wip". Résultat : 2 commits.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 3</span><span class="ex-title">amend un oubli</span><span class="badge facile">Facile</span></div>
+      <p>Fais un commit "Ajout page contact" mais « oublie » d'ajouter <code>contact.css</code>. Ajoute le
+      fichier oublié <strong>dans le même commit</strong>, sans en créer un nouveau ni changer le message.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git add</span> contact.css
+<span class="p">$</span> <span class="k">git commit</span> --amend --no-edit</code></pre>
+        <p><code>--no-edit</code> conserve le message existant. Le commit contient maintenant les deux fichiers.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 4</span><span class="ex-title">Le workflow fixup + autosquash</span><span class="badge moyen">Moyen</span></div>
+      <p>Fais 3 commits. Repère un défaut dans le <strong>premier</strong>. Corrige-le proprement avec
+      <code>git commit --fixup &lt;hash&gt;</code>, puis intègre le correctif au bon endroit via
+      <code>git rebase -i --autosquash</code>, sans réordonner à la main.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git log</span> --oneline           <span class="c"># repère le hash du 1er commit, ex: a1b2c3</span>
+<span class="c"># corrige le fichier fautif</span>
+<span class="p">$</span> <span class="k">git add</span> . &amp;&amp; <span class="k">git commit</span> --fixup a1b2c3
+<span class="p">$</span> <span class="k">git rebase</span> -i --autosquash a1b2c3~</code></pre>
+        <p>L'éditeur montre déjà le commit <code>fixup!</code> placé sous sa cible avec l'action <code>fixup</code> :
+        il suffit de sauvegarder.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 5</span><span class="ex-title">Récupérer après un rebase raté</span><span class="badge avance">Avancé</span></div>
+      <p>Lance un rebase interactif et <code>drop</code> un commit « par erreur ». Après coup, réalise ton
+      erreur et restaure l'état exact d'avant le rebase, <strong>sans refaire le commit à la main</strong>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git reflog</span>
+<span class="h">e5f6a7</span> HEAD@{0}: rebase (finish): ...
+<span class="h">a1b2c3</span> HEAD@{1}: rebase (start): ...        <span class="c">← état AVANT le rebase</span>
+<span class="p">$</span> <span class="k">git reset</span> --hard HEAD@{1}</code></pre>
+        <p>Le reflog conserve chaque position de HEAD. On y reviendra en détail au thème 05 — c'est le filet
+        de sécurité qui rend le rebase sans risque.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 6</span><span class="ex-title">--onto : greffer une branche ailleurs</span><span class="badge avance">Avancé</span></div>
+      <p>Tu as créé <code>feature</code> par erreur à partir de <code>dev</code> alors qu'elle aurait dû
+      partir de <code>main</code>. <code>dev</code> contient des commits que tu ne veux PAS dans
+      <code>feature</code>. Rejoue uniquement les commits propres à <code>feature</code> sur <code>main</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git rebase</span> --onto main dev feature</code></pre>
+        <p>« Prends les commits de <code>feature</code> situés après <code>dev</code>, et pose-les sur
+        <code>main</code>. » Les commits hérités de <code>dev</code> sont laissés de côté. Vérifie avec
+        <code>git log --graph --all</code>.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="02-branches-fusion.html"><span class="dir">← Précédent</span><span class="lbl">02 · Branches &amp; fusion</span></a>
+    <a class="next" href="04-depots-distants.html"><span class="dir">Suivant →</span><span class="lbl">04 · Dépôts distants</span></a>
+  </div>
+
+</div>
+</body>
+</html>

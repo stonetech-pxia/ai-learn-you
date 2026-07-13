@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 05 · La clé qui fuit</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 05 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 05</span>
+    <h1>La clé qui fuit</h1>
+    <p class="lead">Une clé Stripe en clair, commitée il y a cinq commits. <code>git rm</code> ne
+    suffira pas : chaque commit est un instantané complet.</p>
+    <div class="meta">
+      <span class="stars">★★★★<span class="off">★</span></span>
+      <span>· 30 min ·</span>
+      <span>Compétence : <strong>réécriture d'historique</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Il y a 5 commits, quelqu'un a commité un fichier <code>.env</code> contenant :</p>
+  <pre><code>STRIPE_SECRET_KEY=FAUSSE_CLE_STRIPE_EXERCICE
+DB_PASSWORD=FAUX_MOT_DE_PASSE_EXERCICE</code></pre>
+
+  <p>Le fichier est <strong>toujours suivi</strong> aujourd'hui, et 4 commits ont été empilés
+  par-dessus. Le dépôt n'a encore jamais été poussé — tu as de la chance.</p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline               <span class="c"># 7 commits</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline -- .env       <span class="c"># le commit fautif</span>
+<span class="p">$</span> <span class="k">git show</span> &lt;hash&gt;:.env            <span class="c"># la clé est là, en clair</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <ol>
+      <li>Fais en sorte que <strong><code>.env</code> n'apparaisse dans aucun commit de
+      l'historique</strong>, du premier au dernier. Le fichier doit rester présent sur ton disque
+      (tu en as besoin pour travailler).</li>
+      <li>Ajoute un <code>.gitignore</code> qui empêche que ça se reproduise.</li>
+      <li>Prouve que le secret a disparu.</li>
+      <li>Les 6 autres commits doivent <strong>conserver leur message et leur contenu</strong>.
+      Seul <code>.env</code> disparaît.</li>
+    </ol>
+  </div>
+
+  <div class="note">
+    <strong>Note.</strong> Le commit <code>feat: ajoute la configuration</code> n'ajoutait
+    <strong>que</strong> <code>.env</code>. Une fois le secret retiré, il devient vide : à toi de
+    décider s'il faut le supprimer entièrement ou le conserver vide (et de justifier ton choix).
+  </div>
+
+  <h2>Deux approches possibles</h2>
+
+  <h3>A. <code>git rebase -i</code></h3>
+  <p>Faisable ici parce que l'historique est court et linéaire. Tu vas devoir agir sur le commit
+  fautif, puis laisser Git rejouer la suite. Attention : réfléchis à ce que devient un fichier
+  dans les commits <em>suivants</em> (un fichier reste dans l'arbre tant qu'il n'est pas supprimé).</p>
+
+  <h3>B. <code>git filter-repo</code></h3>
+  <p>L'outil officiel recommandé (<code>pip install git-filter-repo</code>). Une seule commande le
+  retire de tout l'historique. Si tu ne peux pas l'installer, <code>git filter-branch
+  --index-filter</code> fait l'affaire (déprécié mais présent partout).</p>
+
+  <div class="tip">
+    Fais-le <strong>avec l'approche A d'abord</strong> (c'est l'exercice), puis regarde la B dans
+    la solution — c'est celle que tu utiliseras en vrai.
+  </div>
+
+  <h2>Contraintes</h2>
+  <div class="danger">
+    <code>git rm .env</code> + un nouveau commit ne suffit <strong>pas</strong> : le secret reste
+    dans l'historique. C'est précisément le piège à éviter.
+  </div>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Pourquoi supprimer un fichier dans un nouveau commit ne « désincompromet » rien ?</li>
+    <li>Le dépôt n'a jamais été poussé. Si ça avait été le cas, quelle serait la
+    <strong>première</strong> chose à faire, avant même de toucher à Git ?</li>
+    <li>Après réécriture, tous les hashes ont changé. Quelles conséquences pour une équipe qui
+    aurait déjà cloné ce dépôt ?</li>
+    <li>Que reste-t-il dans <code>.git/objects</code> juste après la réécriture, et comment s'en
+    débarrasser ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git log</span> --all --oneline -- .env                     <span class="c"># → vide</span>
+<span class="p">$</span> <span class="k">git rev-list</span> --all | xargs -I{} <span class="k">git grep</span> -l <span class="o">"sk_live"</span> {} 2&gt;/dev/null   <span class="c"># → vide</span>
+<span class="p">$</span> <span class="k">test</span> -f .env &amp;&amp; <span class="k">echo</span> <span class="o">".env toujours sur le disque"</span>
+<span class="p">$</span> <span class="k">grep</span> -q <span class="o">"^\.env$"</span> .gitignore &amp;&amp; <span class="k">echo</span> <span class="o">".gitignore OK"</span>
+<span class="p">$</span> <span class="k">git log</span> --format=%s | grep -c <span class="o">"feat: integration stripe"</span>   <span class="c"># → 1</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 05</code></pre>
+
+  <div class="pager">
+    <a href="../04-historique-sale/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">04 · L'historique honteux</span></a>
+    <a class="next" href="../06-chasse-au-bug/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">06 · La chasse au bug</span></a>
+  </div>
+
+</div>
+</body>
+</html>

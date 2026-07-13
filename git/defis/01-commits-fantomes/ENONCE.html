@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 01 · Les commits fantômes</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 01 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 01</span>
+    <h1>Les commits fantômes</h1>
+    <p class="lead">Quatre commits effacés par un <code>reset --hard</code>. Aucun remote, aucune
+    sauvegarde. Tout est pourtant encore là — il faut savoir où regarder.</p>
+    <div class="meta">
+      <span class="stars">★<span class="off">★★★★</span></span>
+      <span>· 10 min ·</span>
+      <span>Compétence : <strong>reflog</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Camille travaillait sur le module de facturation. Elle avait terminé le calcul de la TVA,
+  le montant TTC, les remises client, et posé le squelette des tests. Puis elle a voulu
+  « revenir en arrière juste un peu » et a tapé, un peu vite :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git reset</span> --hard HEAD~4</code></pre>
+
+  <p>Elle a fermé son terminal. Ce matin, elle ouvre le dépôt : <strong>4 commits ont disparu.</strong>
+  <code>git log</code> ne montre plus que 2 commits. Le fichier <code>facture.py</code> est amputé,
+  <code>test_facture.py</code> n'existe plus.</p>
+
+  <p>Elle n'a jamais poussé sur un serveur. Il n'y a aucune sauvegarde. Aucun remote.</p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline     <span class="c"># 2 commits seulement</span>
+<span class="p">$</span> <span class="k">ls</span>                    <span class="c"># facture.py incomplet, test_facture.py absent</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <ol>
+      <li>Retrouve les 4 commits perdus et <strong>explique où Git les avait gardés</strong>
+      malgré le <code>reset --hard</code>.</li>
+      <li>Restaure la branche <code>main</code> exactement à l'état d'avant le <code>reset --hard</code>.</li>
+      <li>Vérifie que <code>facture.py</code> contient bien les remises et que
+      <code>test_facture.py</code> est de retour.</li>
+    </ol>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li>Interdit de recréer les fichiers à la main. Tu dois <strong>récupérer les commits
+    d'origine</strong> (mêmes hashes, mêmes messages, mêmes dates).</li>
+    <li>Le fichier <code>NOTES.txt</code> (non suivi) doit survivre à l'opération.</li>
+  </ul>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Pourquoi <code>reset --hard</code> n'a-t-il pas <em>détruit</em> les commits ?</li>
+    <li>Combien de temps Git aurait-il gardé ces commits avant de les supprimer pour de bon ?</li>
+    <li>Qu'est-ce qui aurait été définitivement perdu si Camille avait eu des modifications
+    <strong>non commitées</strong> au moment du <code>reset --hard</code> ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <p>Tu as réussi si :</p>
+    <pre><code><span class="p">$</span> <span class="k">git log</span> --oneline | wc -l        <span class="c"># → 6</span>
+<span class="p">$</span> <span class="k">cat</span> facture.py | grep remise     <span class="c"># → trouve la fonction</span>
+<span class="p">$</span> <span class="k">ls</span> test_facture.py               <span class="c"># → existe</span>
+<span class="p">$</span> <span class="k">cat</span> NOTES.txt                    <span class="c"># → toujours là</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 01</code></pre>
+
+  <div class="pager">
+    <a href="../index.html"><span class="dir">← Retour</span><span class="lbl">Sommaire des défis</span></a>
+    <a class="next" href="../02-branche-disparue/ENONCE.html"><span class="dir">Défi suivant →</span><span class="lbl">02 · La branche disparue</span></a>
+  </div>
+
+</div>
+</body>
+</html>

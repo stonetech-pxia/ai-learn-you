@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git Pro — Tutoriel complet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Tutoriel · Niveau intermédiaire → avancé</span>
+    <h1>Maîtriser Git pour un usage professionnel</h1>
+    <p class="lead">Sept thèmes progressifs, du modèle interne de Git jusqu'aux workflows d'équipe.
+    Chaque thème contient des explications approfondies, des commandes commentées et des exercices
+    d'entraînement avec solutions repliables.</p>
+  </header>
+
+  <div class="note">
+    <strong>Comment utiliser ce tutoriel.</strong> Suis les thèmes dans l'ordre : chacun s'appuie sur le
+    précédent. Fais les exercices <em>avant</em> d'ouvrir les solutions — c'est là que l'apprentissage se joue.
+    Garde un dépôt de test sous la main : <code>git init bac-a-sable</code>.
+  </div>
+
+  <div class="card-grid">
+
+    <a class="theme-card" href="01-fondamentaux.html">
+      <span class="num">Thème 01</span>
+      <h3>Fondamentaux &amp; modèle interne</h3>
+      <p>Comment Git stocke réellement vos données : objets, zones, HEAD, refs et le graphe de commits (DAG).</p>
+      <div class="tags"><span class="tag">objets</span><span class="tag">HEAD</span><span class="tag">index</span><span class="tag">refs</span></div>
+    </a>
+
+    <a class="theme-card" href="02-branches-fusion.html">
+      <span class="num">Thème 02</span>
+      <h3>Branches &amp; fusion</h3>
+      <p>Créer, naviguer, fusionner. Fast-forward vs merge commit, résolution de conflits, stratégies de fusion.</p>
+      <div class="tags"><span class="tag">branch</span><span class="tag">merge</span><span class="tag">conflits</span></div>
+    </a>
+
+    <a class="theme-card" href="03-rebase.html">
+      <span class="num">Thème 03</span>
+      <h3>Rebase &amp; réécriture d'historique</h3>
+      <p>Rebase, rebase interactif, squash, amend, autosquash. Nettoyer un historique avant de le partager.</p>
+      <div class="tags"><span class="tag">rebase -i</span><span class="tag">squash</span><span class="tag">amend</span></div>
+    </a>
+
+    <a class="theme-card" href="04-depots-distants.html">
+      <span class="num">Thème 04</span>
+      <h3>Dépôts distants &amp; collaboration</h3>
+      <p>remote, fetch, pull, push, branches de suivi, forks, upstream. pull --rebase et push --force-with-lease.</p>
+      <div class="tags"><span class="tag">remote</span><span class="tag">fetch</span><span class="tag">upstream</span></div>
+    </a>
+
+    <a class="theme-card" href="05-annuler-recuperer.html">
+      <span class="num">Thème 05</span>
+      <h3>Annuler &amp; récupérer</h3>
+      <p>reset, revert, restore, checkout, clean et le filet de sécurité ultime : le reflog. Rien n'est jamais perdu.</p>
+      <div class="tags"><span class="tag">reset</span><span class="tag">revert</span><span class="tag">reflog</span></div>
+    </a>
+
+    <a class="theme-card" href="06-outils-avances.html">
+      <span class="num">Thème 06</span>
+      <h3>Outils avancés</h3>
+      <p>stash, cherry-pick, tags, bisect, blame, worktree, submodules, rerere. La boîte à outils du quotidien.</p>
+      <div class="tags"><span class="tag">stash</span><span class="tag">bisect</span><span class="tag">worktree</span></div>
+    </a>
+
+    <a class="theme-card" href="07-workflows-pro.html">
+      <span class="num">Thème 07</span>
+      <h3>Workflows &amp; pratiques d'équipe</h3>
+      <p>Git Flow, trunk-based, GitHub Flow, pull requests, commits conventionnels, hooks et bonnes pratiques.</p>
+      <div class="tags"><span class="tag">git flow</span><span class="tag">PR</span><span class="tag">hooks</span></div>
+    </a>
+
+  </div>
+
+  <h2>Passer à la pratique</h2>
+  <p>Une fois les thèmes digérés, mets-toi à l'épreuve sur des dépôts réellement cassés :
+  dix défis autonomes, du <code>reset --hard</code> catastrophique à la préparation d'une PR
+  sous conflits. Contrairement aux tutoriels, aucun ne te dit quelle commande utiliser.</p>
+
+  <div class="card-grid">
+    <a class="theme-card" href="defis/index.html" style="grid-column: 1 / -1;">
+      <span class="num">Exercices pratiques</span>
+      <h3>🔧 Les 10 défis Git</h3>
+      <p>Dix vrais dépôts Git dans un état problématique, avec énoncés, contraintes, indices et
+      solutions commentées. Deux d'entre eux incluent un vrai dépôt distant.</p>
+      <div class="tags"><span class="tag">reflog</span><span class="tag">fsck</span><span class="tag">rebase --onto</span><span class="tag">bisect</span><span class="tag">force-with-lease</span></div>
+    </a>
+  </div>
+
+  <h2>Pré-requis</h2>
+  <p>Ce tutoriel suppose que tu sais déjà : initialiser un dépôt (<code>git init</code>), suivre des fichiers
+  (<code>git add</code>), créer des commits (<code>git commit</code>), et consulter l'état (<code>git status</code>,
+  <code>git log</code>). On part de ces bases pour aller vers un usage professionnel.</p>
+
+  <div class="tip">
+    <strong>Configuration recommandée avant de commencer.</strong>
+    <pre><code><span class="p">$</span> <span class="k">git config</span> --global user.name <span class="o">"Ton Nom"</span>
+<span class="p">$</span> <span class="k">git config</span> --global user.email <span class="o">"toi@exemple.com"</span>
+<span class="p">$</span> <span class="k">git config</span> --global init.defaultBranch main
+<span class="p">$</span> <span class="k">git config</span> --global pull.rebase true       <span class="c"># pull propre, sans merge automatique</span>
+<span class="p">$</span> <span class="k">git config</span> --global rerere.enabled true      <span class="c"># réutilise tes résolutions de conflits</span>
+<span class="p">$</span> <span class="k">git config</span> --global fetch.prune true         <span class="c"># nettoie les branches distantes supprimées</span></code></pre>
+  </div>
+
+  <div class="pager">
+    <a class="disabled"></a>
+    <a class="next" href="01-fondamentaux.html">
+      <span class="dir">Commencer par</span>
+      <span class="lbl">Thème 01 · Fondamentaux &amp; modèle interne →</span>
+    </a>
+  </div>
+
+</div>
+</body>
+</html>

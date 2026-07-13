@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Fondamentaux &amp; modèle interne — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 01 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 01</span>
+    <h1>Fondamentaux &amp; modèle interne</h1>
+    <p class="lead">Avant les commandes, le modèle mental. Comprendre <em>comment</em> Git stocke vos données
+    transforme des dizaines de commandes obscures en conséquences logiques d'un même système simple.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong>Snapshots, pas diffs.</strong> Chaque commit est un instantané complet de l'arborescence.
+      Git déduplique par contenu : chaque objet est adressé par le hash de son contenu.</li>
+      <li><strong>4 objets</strong> dans <code>.git/objects</code> : <strong>blob</strong> (contenu d'un fichier),
+      <strong>tree</strong> (répertoire : noms → blobs/trees), <strong>commit</strong> (tree + parent(s) + auteur + message),
+      <strong>tag annoté</strong> (pointeur immuable + message).</li>
+      <li><strong>3 zones</strong> : working dir → <code>add</code> → index (staging) → <code>commit</code> → HEAD.
+      <code>git diff</code> = working dir ↔ index ; <code>git diff --staged</code> = index ↔ HEAD.</li>
+      <li><strong>Branche = fichier de 40 octets</strong> contenant un hash de commit
+      (<code>.git/refs/heads/main</code>). <strong>HEAD</strong> = « où je suis » : normalement une branche,
+      sinon HEAD détachée (sauver avec <code>git switch -c ma-branche</code>).</li>
+      <li><strong>DAG</strong> : chaque commit connaît ses parents (jamais ses enfants). Commit normal = 1 parent,
+      merge = 2+, root = 0. Notation : <code>HEAD~3</code> = 3 crans en arrière, <code>HEAD^2</code> = 2ᵉ parent d'un merge.</li>
+      <li><strong>Plomberie à connaître</strong> : <code>git cat-file -p &lt;hash&gt;</code> (contenu d'un objet),
+      <code>git rev-parse HEAD</code> (résoudre une réf), <code>git ls-tree HEAD</code> (tree racine),
+      <code>git ls-files --stage</code> (contenu de l'index).</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#pas-un-diff">Git ne stocke pas des diffs</a></li>
+      <li><a href="#objets">Les 4 objets de Git</a></li>
+      <li><a href="#zones">Les trois zones</a></li>
+      <li><a href="#head-refs">HEAD, branches &amp; refs</a></li>
+      <li><a href="#dag">Le graphe (DAG)</a></li>
+      <li><a href="#inspecter">Inspecter les entrailles</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="pas-un-diff">Git ne stocke pas des différences</h2>
+  <p>C'est l'idée fausse la plus répandue. La plupart des gens imaginent Git comme une liste de
+  modifications successives (des <em>diffs</em>). En réalité, <strong>Git prend un instantané (snapshot)
+  complet de vos fichiers à chaque commit</strong>. Chaque commit pointe vers un cliché de l'arborescence
+  entière à ce moment-là.</p>
+  <p>Pour ne pas dupliquer inutilement, Git déduplique par contenu : si un fichier n'a pas changé entre
+  deux commits, les deux commits pointent vers <em>exactement le même objet</em>. C'est possible parce que
+  Git est une <strong>base de données adressable par contenu</strong> : chaque objet est identifié par le
+  hash SHA-1 (ou SHA-256) de son contenu.</p>
+
+  <div class="note">
+    <strong>Conséquence clé.</strong> Deux fichiers au contenu identique — même dans des projets
+    différents — produisent le même hash et sont stockés une seule fois. Le hash <em>est</em> l'adresse.
+    Changez un octet, vous obtenez un objet totalement différent.
+  </div>
+
+  <h2 id="objets">Les quatre types d'objets</h2>
+  <p>Tout dans <code>.git/objects</code> est l'un de ces quatre types. C'est <em>toute</em> la base de données de Git.</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Objet</th><th>Contient</th><th>Analogie système de fichiers</th></tr></thead>
+    <tbody>
+      <tr><td><strong>blob</strong></td><td>Le contenu brut d'un fichier (sans nom ni métadonnée)</td><td>Le contenu d'un fichier</td></tr>
+      <tr><td><strong>tree</strong></td><td>Une liste de noms → (blob ou tree) + permissions</td><td>Un répertoire</td></tr>
+      <tr><td><strong>commit</strong></td><td>Un pointeur vers un tree, le(s) parent(s), auteur, message, date</td><td>Un instantané horodaté + qui/pourquoi</td></tr>
+      <tr><td><strong>tag</strong> (annoté)</td><td>Un pointeur nommé vers un objet + message + signature</td><td>Une étiquette immuable</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Un <strong>commit</strong> ne contient donc pas les fichiers directement : il pointe vers un
+  <strong>tree</strong> (le répertoire racine), qui pointe vers des <strong>blobs</strong> (fichiers) et
+  d'autres <strong>trees</strong> (sous-répertoires). Le message de commit, l'auteur et le parent sont dans
+  l'objet commit lui-même.</p>
+
+  <pre><code><span class="c"># Voir le contenu réel d'un commit</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -p HEAD
+<span class="h">tree</span> a1b2c3...        <span class="c"># l'instantané des fichiers</span>
+<span class="h">parent</span> f9e8d7...      <span class="c"># le commit précédent</span>
+author Ton Nom &lt;toi@exemple.com&gt; 1720000000 +0200
+committer Ton Nom &lt;toi@exemple.com&gt; 1720000000 +0200
+
+Ajout de la page de connexion
+
+<span class="c"># Descendre dans le tree pointé par ce commit</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -p HEAD^{tree}
+100644 blob 5c1...    README.md
+040000 tree 8ff...    src</code></pre>
+
+  <h2 id="zones">Les trois zones de travail</h2>
+  <p>Un fichier suivi par Git vit dans l'une de ces trois zones. Presque toutes les commandes du quotidien
+  ne font que déplacer du contenu entre elles.</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Zone</th><th>Aussi appelée</th><th>Rôle</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Working directory</strong></td><td>Répertoire de travail</td><td>Vos fichiers réels sur le disque, que vous éditez</td></tr>
+      <tr><td><strong>Index</strong></td><td>Staging area / cache</td><td>Le brouillon du prochain commit : ce qui sera capturé</td></tr>
+      <tr><td><strong>HEAD</strong></td><td>Dernier commit</td><td>L'instantané du commit actuel</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c">   working dir            index (staging)          HEAD (dépôt)</span>
+<span class="c">  ┌───────────┐          ┌───────────┐            ┌───────────┐</span>
+<span class="c">  │  édition  │──add────▶│  brouillon│───commit──▶│  histoire │</span>
+<span class="c">  └───────────┘          └───────────┘            └───────────┘</span>
+<span class="c">        ▲   checkout/restore   │        restore --staged   │</span>
+<span class="c">        └─────────────────────┴───────────────────────────┘</span></code></pre>
+
+  <p>C'est pourquoi <code>git add</code> existe : il copie l'état d'un fichier du répertoire de travail
+  vers l'index. <code>git status</code> ne fait rien d'autre que comparer ces trois zones deux à deux :</p>
+  <ul>
+    <li><strong>« Changes to be committed »</strong> = différences entre l'<strong>index</strong> et <strong>HEAD</strong>.</li>
+    <li><strong>« Changes not staged »</strong> = différences entre le <strong>working dir</strong> et l'<strong>index</strong>.</li>
+    <li><strong>« Untracked files »</strong> = présents dans le working dir, absents de l'index.</li>
+  </ul>
+
+  <div class="tip">
+    <strong>Le réflexe qui débloque tout.</strong> Quand une commande vous perturbe, demandez-vous :
+    « quelles zones déplace-t-elle ? ». <code>git diff</code> compare working dir ↔ index ;
+    <code>git diff --staged</code> compare index ↔ HEAD. Tout devient prévisible.
+  </div>
+
+  <h2 id="head-refs">HEAD, branches et refs</h2>
+  <p>Une <strong>branche n'est rien de plus qu'un fichier texte contenant le hash d'un commit</strong>.
+  Regardez vous-même :</p>
+  <pre><code><span class="p">$</span> <span class="k">cat</span> .git/refs/heads/main
+<span class="h">3f2a9c1e8b...</span>          <span class="c"># c'est tout : 40 caractères</span></code></pre>
+  <p>C'est ce qui rend les branches Git si peu coûteuses : créer une branche, c'est écrire 40 octets dans
+  un fichier. Pas de copie de fichiers, pas de dossier dupliqué.</p>
+
+  <p><strong>HEAD</strong> est un pointeur vers « où vous êtes ». En temps normal, HEAD pointe vers une
+  branche (par ex. <code>ref: refs/heads/main</code>), et cette branche pointe vers un commit. Quand vous
+  committez, Git fait avancer la branche pointée par HEAD vers le nouveau commit.</p>
+
+  <pre><code>HEAD ──▶ main ──▶ commit C ──▶ commit B ──▶ commit A</code></pre>
+
+  <div class="warn">
+    <strong>HEAD détachée (« detached HEAD »).</strong> Si vous faites <code>git checkout &lt;hash&gt;</code>,
+    HEAD pointe directement sur un commit au lieu d'une branche. Vous pouvez regarder et même committer,
+    mais ces commits n'appartiennent à aucune branche — ils seront éligibles au ramassage si vous partez
+    sans créer de branche. Pour sauver un travail fait en HEAD détachée : <code>git switch -c ma-branche</code>.
+  </div>
+
+  <h2 id="dag">Le graphe orienté acyclique (DAG)</h2>
+  <p>Chaque commit connaît son ou ses parents (jamais ses enfants). En suivant les liens parent en
+  arrière, on reconstruit tout l'historique. L'ensemble forme un <strong>DAG</strong> — <em>Directed
+  Acyclic Graph</em> — orienté (vers le passé) et sans cycle (on ne peut pas être son propre ancêtre).</p>
+
+  <ul>
+    <li>Un commit normal a <strong>un</strong> parent.</li>
+    <li>Un <strong>merge commit</strong> a <strong>deux parents (ou plus)</strong> — il réunit deux lignes d'histoire.</li>
+    <li>Le tout premier commit (<em>root</em>) n'a <strong>aucun</strong> parent.</li>
+  </ul>
+
+  <p>Comprendre le DAG rend intuitives des notions vues plus loin : <code>merge</code> crée un commit à
+  deux parents ; <code>rebase</code> recopie des commits sur un nouveau parent ; <code>HEAD~2</code>
+  signifie « remonte deux parents en arrière ».</p>
+
+  <pre><code><span class="c"># Visualiser le DAG en ASCII directement dans le terminal</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all --decorate
+<span class="o">*</span> <span class="h">3f2a9c1</span> (HEAD -&gt; main) Ajout page login
+<span class="o">*</span> <span class="h">a4b8d02</span> Config initiale du routeur
+<span class="o">|</span> <span class="o">*</span> <span class="h">9c7e11f</span> (feature/paiement) Squelette Stripe
+<span class="o">|/</span>
+<span class="o">*</span> <span class="h">f0e5a3b</span> Premier commit</code></pre>
+
+  <div class="note">
+    <strong>Notation des ancêtres.</strong> <code>HEAD~</code> = le parent ; <code>HEAD~3</code> = 3 crans
+    en arrière sur la première ligne parentale ; <code>HEAD^</code> = le premier parent ;
+    <code>HEAD^2</code> = le <em>deuxième</em> parent (utile sur un merge commit). À connaître par cœur,
+    on s'en sert partout (reset, rebase, diff…).
+  </div>
+
+  <h2 id="inspecter">Inspecter les entrailles soi-même</h2>
+  <p>Le meilleur moyen d'intégrer ce modèle est de le manipuler. Ces commandes « plomberie »
+  (<em>plumbing</em>) exposent la base d'objets :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git hash-object</span> fichier.txt        <span class="c"># calcule le hash d'un contenu (sans stocker)</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -t &lt;hash&gt;              <span class="c"># type de l'objet : blob / tree / commit / tag</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -p &lt;hash&gt;              <span class="c"># affiche le contenu de l'objet</span>
+<span class="p">$</span> <span class="k">git rev-parse</span> HEAD                  <span class="c"># résout une référence en hash complet</span>
+<span class="p">$</span> <span class="k">git rev-parse</span> --short HEAD          <span class="c"># version courte du hash</span>
+<span class="p">$</span> <span class="k">git ls-files</span> --stage               <span class="c"># contenu de l'index (staging area)</span>
+<span class="p">$</span> <span class="k">git ls-tree</span> HEAD                    <span class="c"># contenu du tree racine de HEAD</span></code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Commit = instantané + métadonnées, adressé par le hash de son contenu.
+    Branche = pointeur mobile (40 octets) vers un commit. HEAD = « où je suis ». add/commit ne font que
+    déplacer du contenu entre working dir → index → dépôt. Tout le reste en découle.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Fais-les dans un dépôt jetable : <code>git init bac-a-sable &amp;&amp; cd bac-a-sable</code>.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Radiographier un commit</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Crée un fichier <code>README.md</code>, committe-le. Puis, <strong>sans utiliser <code>git log</code></strong>,
+      retrouve : (a) le hash du commit, (b) le hash du tree pointé, (c) le hash du blob de <code>README.md</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">echo</span> <span class="o">"# Mon projet"</span> &gt; README.md
+<span class="p">$</span> <span class="k">git add</span> README.md &amp;&amp; <span class="k">git commit</span> -m <span class="o">"init"</span>
+
+<span class="p">$</span> <span class="k">git rev-parse</span> HEAD              <span class="c"># (a) hash du commit</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -p HEAD             <span class="c"># affiche la ligne "tree ..." → (b)</span>
+<span class="p">$</span> <span class="k">git rev-parse</span> HEAD^{tree}        <span class="c"># (b) directement</span>
+<span class="p">$</span> <span class="k">git ls-tree</span> HEAD                 <span class="c"># (c) la ligne du blob README.md</span>
+<span class="p">$</span> <span class="k">git rev-parse</span> HEAD:README.md     <span class="c"># (c) directement</span></code></pre>
+        <p>Bonus : <code>git hash-object README.md</code> donne le même hash que le blob — la preuve que
+        l'adresse dérive du contenu.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Prouver la déduplication</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Montre que deux fichiers au contenu identique partagent le même blob. Crée <code>a.txt</code> et
+      <code>b.txt</code> avec exactement le même contenu, ajoute-les à l'index, et compare leurs hashes.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">echo</span> <span class="o">"bonjour"</span> &gt; a.txt
+<span class="p">$</span> <span class="k">echo</span> <span class="o">"bonjour"</span> &gt; b.txt
+<span class="p">$</span> <span class="k">git add</span> a.txt b.txt
+<span class="p">$</span> <span class="k">git ls-files</span> --stage
+<span class="o">100644</span> <span class="h">ce013625...</span> 0  a.txt
+<span class="o">100644</span> <span class="h">ce013625...</span> 0  b.txt      <span class="c"># même hash → un seul blob stocké !</span></code></pre>
+        <p>Les deux entrées d'index référencent le même objet blob. Git ne stocke le contenu qu'une fois.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Lire les trois zones</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Modifie <code>README.md</code>. Ajoute-le à l'index (<code>git add</code>). Puis modifie-le
+      <em>encore</em> sans le ré-ajouter. Avant de lancer <code>git status</code>, prédis ce qu'affichera :
+      <code>git diff</code> et <code>git diff --staged</code>. Vérifie ensuite.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p><code>git diff</code> (working dir ↔ index) montre la <strong>seconde</strong> modification, non
+        encore stagée. <code>git diff --staged</code> (index ↔ HEAD) montre la <strong>première</strong>
+        modification, déjà dans l'index. Le même fichier apparaît à la fois dans « Changes to be committed »
+        et « Changes not staged » — parce que ses trois versions (HEAD, index, disque) diffèrent.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Observer HEAD bouger</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Fais trois commits. Affiche le contenu de <code>.git/HEAD</code> puis de
+      <code>.git/refs/heads/main</code>. Passe en HEAD détachée sur le premier commit et observe comment
+      <code>.git/HEAD</code> change. Reviens sur <code>main</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">cat</span> .git/HEAD
+ref: refs/heads/main                 <span class="c"># HEAD pointe vers une branche</span>
+<span class="p">$</span> <span class="k">cat</span> .git/refs/heads/main
+<span class="h">3f2a9c1...</span>                          <span class="c"># la branche pointe vers un commit</span>
+
+<span class="p">$</span> <span class="k">git checkout</span> HEAD~2               <span class="c"># ou git switch --detach HEAD~2</span>
+<span class="p">$</span> <span class="k">cat</span> .git/HEAD
+<span class="h">1a2b3c...</span>                          <span class="c"># HEAD contient un hash brut = détachée</span>
+
+<span class="p">$</span> <span class="k">git switch</span> main                   <span class="c"># on se ré-attache à la branche</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Reconstituer le DAG à la main</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Crée deux branches divergentes à partir d'un ancêtre commun, avec un commit chacune. Dessine sur
+      papier le DAG attendu (commits + pointeurs de branches + HEAD). Vérifie avec
+      <code>git log --oneline --graph --all</code>. Identifie le commit qui est l'<em>ancêtre commun</em>
+      des deux branches à l'aide de <code>git merge-base</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git switch</span> -c feature-a
+<span class="p">$</span> <span class="k">echo</span> a &gt; a.txt &amp;&amp; <span class="k">git add</span> . &amp;&amp; <span class="k">git commit</span> -m <span class="o">"A"</span>
+<span class="p">$</span> <span class="k">git switch</span> main &amp;&amp; <span class="k">git switch</span> -c feature-b
+<span class="p">$</span> <span class="k">echo</span> b &gt; b.txt &amp;&amp; <span class="k">git add</span> . &amp;&amp; <span class="k">git commit</span> -m <span class="o">"B"</span>
+
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all
+<span class="p">$</span> <span class="k">git merge-base</span> feature-a feature-b   <span class="c"># le hash de l'ancêtre commun</span></code></pre>
+        <p>Les deux branches partent du même commit parent : c'est lui que renvoie <code>merge-base</code>.
+        C'est exactement le point de départ qu'utiliseront <code>merge</code> et <code>rebase</code> plus tard.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="index.html"><span class="dir">← Retour</span><span class="lbl">Sommaire</span></a>
+    <a class="next" href="02-branches-fusion.html"><span class="dir">Thème suivant →</span><span class="lbl">02 · Branches &amp; fusion</span></a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Outils avancés — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 06 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 06</span>
+    <h1>Outils avancés du quotidien</h1>
+    <p class="lead">La boîte à outils qui sépare l'utilisateur confirmé de l'expert : mettre de côté,
+    picorer un commit, taguer une version, chasser un bug par dichotomie, enquêter sur une ligne, ou
+    travailler sur plusieurs branches à la fois.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong><code>stash</code></strong> : met le travail en cours de côté (<code>-u</code> pour les non
+      suivis, <code>push -m</code> pour nommer). <code>pop</code> réapplique et retire de la pile,
+      <code>apply</code> réapplique sans retirer. Pile temporaire, pas une sauvegarde — pour ce qui compte,
+      préfère un commit « wip ».</li>
+      <li><strong><code>cherry-pick</code></strong> : copie un commit précis sur ta branche courante
+      (nouveau hash). <code>-x</code> trace le hash d'origine — le geste type pour porter un hotfix de
+      <code>main</code> vers une branche de release.</li>
+      <li><strong>Tags</strong> : annoté (<code>git tag -a v1.0.0 -m "..."</code>, recommandé) vs léger.
+      Piège : <code>git push</code> n'envoie pas les tags — <code>git push origin v1.0.0</code> (ou <code>--tags</code>).</li>
+      <li><strong><code>bisect</code></strong> : recherche binaire du commit fautif —
+      <code>start</code>, <code>bad</code>, <code>good &lt;ref&gt;</code>, tester/marquer à chaque étape,
+      <code>reset</code> à la fin. Automatisable : <code>git bisect run ./script.sh</code>.</li>
+      <li><strong>Enquête</strong> : <code>git blame -L 40,60 fichier</code> (qui/quand par ligne),
+      <code>git show &lt;hash&gt;</code> (le contexte), <code>git log -S "texte"</code> (« pickaxe » : quand
+      cette chaîne est apparue/disparue), <code>--follow</code> pour suivre les renommages.</li>
+      <li><strong><code>worktree</code></strong> : <code>git worktree add ../hotfix main</code> = un second
+      dossier de travail sur une autre branche, même dépôt. Fini le stash/switch pour un hotfix urgent.</li>
+      <li><strong>Submodules</strong> : dépôt externe épinglé à un <em>commit précis</em>. Cloner avec
+      <code>--recurse-submodules</code> (ou <code>submodule update --init</code>). Capricieux — à n'employer
+      qu'à bon escient.</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#stash">stash</a></li>
+      <li><a href="#cherry">cherry-pick</a></li>
+      <li><a href="#tags">tags</a></li>
+      <li><a href="#bisect">bisect</a></li>
+      <li><a href="#blame">blame &amp; log -S</a></li>
+      <li><a href="#worktree">worktree</a></li>
+      <li><a href="#submodules">submodules</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="stash">stash : mettre son travail de côté</h2>
+  <p>Tu es en plein travail, non commitable, et il faut basculer d'urgence sur une autre branche.
+  <code>git stash</code> range tes modifications (index + working dir) dans une pile et te rend un
+  répertoire propre.</p>
+  <pre><code><span class="p">$</span> <span class="k">git stash</span>                    <span class="c"># range les modifs suivies, nettoie le working dir</span>
+<span class="p">$</span> <span class="k">git stash</span> -u                 <span class="c"># inclut aussi les fichiers non suivis</span>
+<span class="p">$</span> <span class="k">git stash</span> push -m <span class="o">"wip login"</span>  <span class="c"># stash nommé</span>
+<span class="p">$</span> <span class="k">git stash</span> list               <span class="c"># liste la pile (stash@{0}, stash@{1}…)</span>
+<span class="p">$</span> <span class="k">git stash</span> show -p stash@{0}   <span class="c"># voir le contenu d'un stash</span>
+<span class="p">$</span> <span class="k">git stash</span> pop                 <span class="c"># réapplique le dernier ET le retire de la pile</span>
+<span class="p">$</span> <span class="k">git stash</span> apply stash@{1}     <span class="c"># réapplique un stash précis SANS le retirer</span>
+<span class="p">$</span> <span class="k">git stash</span> drop stash@{0}      <span class="c"># supprime un stash</span>
+<span class="p">$</span> <span class="k">git stash</span> branch nouvelle     <span class="c"># crée une branche à partir d'un stash</span></code></pre>
+  <div class="warn">
+    <strong>Le stash n'est pas un système de sauvegarde.</strong> C'est une pile temporaire, facile à
+    oublier ou à écraser. Pour tout ce qui a de la valeur, préfère un vrai commit (au besoin
+    « wip », squashé plus tard). <code>pop</code> peut échouer en cas de conflit — le stash reste alors
+    dans la pile, résous puis <code>drop</code>.
+  </div>
+
+  <h2 id="cherry">cherry-pick : picorer un commit précis</h2>
+  <p><code>git cherry-pick</code> applique <em>un</em> commit (ou une plage) sur ta branche courante, en
+  créant une copie (nouveau hash). Utile pour porter un correctif d'une branche à une autre sans tout
+  fusionner.</p>
+  <pre><code><span class="p">$</span> <span class="k">git cherry-pick</span> a1b2c3            <span class="c"># applique ce commit ici</span>
+<span class="p">$</span> <span class="k">git cherry-pick</span> a1b2c3^..d4e5f6   <span class="c"># une plage de commits</span>
+<span class="p">$</span> <span class="k">git cherry-pick</span> -x a1b2c3         <span class="c"># note le hash d'origine dans le message (traçabilité)</span>
+<span class="p">$</span> <span class="k">git cherry-pick</span> --continue        <span class="c"># après résolution d'un conflit</span>
+<span class="p">$</span> <span class="k">git cherry-pick</span> --abort           <span class="c"># tout annuler</span></code></pre>
+  <div class="tip">
+    <strong>Cas typique.</strong> Un hotfix commité sur <code>main</code> doit aussi aller sur la branche
+    de release <code>v2.1</code>. <code>git switch v2.1 &amp;&amp; git cherry-pick -x &lt;hash-du-fix&gt;</code>.
+    Le <code>-x</code> laisse une trace « (cherry picked from commit …) » pour retrouver l'origine.
+  </div>
+
+  <h2 id="tags">tags : marquer les versions</h2>
+  <p>Un tag est une étiquette fixe sur un commit, typiquement pour marquer une release. Deux types :
+  <strong>léger</strong> (simple alias) et <strong>annoté</strong> (objet à part entière avec auteur, date,
+  message, signature possible). En production, <strong>toujours des tags annotés</strong>.</p>
+  <pre><code><span class="p">$</span> <span class="k">git tag</span> -a v1.0.0 -m <span class="o">"Version 1.0.0"</span>   <span class="c"># tag annoté (recommandé)</span>
+<span class="p">$</span> <span class="k">git tag</span> v1.0.0-beta                    <span class="c"># tag léger</span>
+<span class="p">$</span> <span class="k">git tag</span>                                <span class="c"># liste les tags</span>
+<span class="p">$</span> <span class="k">git tag</span> -a v0.9 9fceb02 -m <span class="o">"..."</span>       <span class="c"># taguer un ancien commit</span>
+<span class="p">$</span> <span class="k">git show</span> v1.0.0                         <span class="c"># détails du tag + commit</span>
+<span class="p">$</span> <span class="k">git push</span> origin v1.0.0                  <span class="c"># push d'un tag (pas poussé par défaut !)</span>
+<span class="p">$</span> <span class="k">git push</span> origin --tags                  <span class="c"># push tous les tags</span></code></pre>
+  <div class="note">
+    <strong>Piège.</strong> <code>git push</code> n'envoie <em>pas</em> les tags automatiquement. Après
+    avoir créé un tag de release, pense à <code>git push origin &lt;tag&gt;</code>. La convention
+    <a href="https://semver.org">SemVer</a> (<code>MAJEUR.MINEUR.CORRECTIF</code>) est le standard.
+  </div>
+
+  <h2 id="bisect">bisect : trouver le commit fautif par dichotomie</h2>
+  <p>Un bug est apparu « quelque part » entre une version qui marchait et maintenant, sur des centaines de
+  commits. <code>git bisect</code> fait une <strong>recherche binaire</strong> : il te fait tester des
+  commits à mi-chemin et converge en <code>log₂(n)</code> étapes (1000 commits → ~10 tests).</p>
+  <pre><code><span class="p">$</span> <span class="k">git bisect</span> start
+<span class="p">$</span> <span class="k">git bisect</span> bad                 <span class="c"># le commit actuel est cassé</span>
+<span class="p">$</span> <span class="k">git bisect</span> good v1.0.0          <span class="c"># cette version-là marchait</span>
+<span class="c"># Git te place sur un commit à mi-chemin. Tu testes, puis :</span>
+<span class="p">$</span> <span class="k">git bisect</span> good   <span class="c"># (ou "bad" selon le résultat du test)</span>
+<span class="c"># … répète jusqu'à ce que Git désigne le premier commit fautif …</span>
+<span class="p">$</span> <span class="k">git bisect</span> reset               <span class="c"># revient à l'état de départ</span></code></pre>
+  <p>Encore mieux, automatise avec un script qui renvoie 0 (bon) ou ≠0 (mauvais) :</p>
+  <pre><code><span class="p">$</span> <span class="k">git bisect</span> start HEAD v1.0.0
+<span class="p">$</span> <span class="k">git bisect</span> run ./teste-le-bug.sh   <span class="c"># Git trouve seul le commit coupable</span></code></pre>
+
+  <h2 id="blame">blame &amp; log -S : enquêter sur le code</h2>
+  <pre><code><span class="p">$</span> <span class="k">git blame</span> fichier.py            <span class="c"># qui/quand a modifié chaque ligne</span>
+<span class="p">$</span> <span class="k">git blame</span> -L 40,60 fichier.py   <span class="c"># seulement les lignes 40 à 60</span>
+<span class="p">$</span> <span class="k">git log</span> -S <span class="o">"maFonction"</span> --oneline   <span class="c"># commits qui ont ajouté/retiré cette chaîne (« pickaxe »)</span>
+<span class="p">$</span> <span class="k">git log</span> -p fichier.py           <span class="c"># historique complet avec diffs d'un fichier</span>
+<span class="p">$</span> <span class="k">git log</span> --follow fichier.py     <span class="c"># suit le fichier à travers les renommages</span></code></pre>
+  <div class="tip">
+    <strong>« Quand cette ligne a-t-elle été introduite et pourquoi ? »</strong> <code>git blame</code>
+    donne le commit ; <code>git show &lt;hash&gt;</code> en donne le message et le contexte complet.
+    <code>git log -S</code> (le « pickaxe ») répond à « quand ce texte a-t-il été ajouté/supprimé ? » —
+    redoutable pour retrouver l'apparition d'un bug.
+  </div>
+
+  <h2 id="worktree">worktree : plusieurs branches en parallèle sur le disque</h2>
+  <p>Besoin de travailler sur deux branches <em>en même temps</em> (ex. corriger un hotfix urgent sans
+  perturber ta feature en cours) ? Plutôt que de stash/switch/re-stash, <code>git worktree</code> crée un
+  <strong>second répertoire de travail</strong> lié au même dépôt, sur une autre branche.</p>
+  <pre><code><span class="p">$</span> <span class="k">git worktree</span> add ../hotfix main    <span class="c"># nouveau dossier ../hotfix sur main</span>
+<span class="p">$</span> <span class="k">git worktree</span> list                  <span class="c"># liste les worktrees actifs</span>
+<span class="p">$</span> <span class="k">git worktree</span> remove ../hotfix       <span class="c"># nettoie une fois fini</span></code></pre>
+  <p>Chaque worktree a son propre working dir et sa branche, mais partage la base d'objets. Idéal pour
+  builds parallèles, revues de PR, ou comparaisons — sans clone dupliqué.</p>
+
+  <h2 id="submodules">submodules : un dépôt dans un dépôt</h2>
+  <p>Un <strong>submodule</strong> intègre un dépôt Git externe à une version <em>épinglée</em> à l'intérieur
+  du tien. Utile pour une dépendance partagée dont tu veux contrôler la version exacte.</p>
+  <pre><code><span class="p">$</span> <span class="k">git submodule</span> add &lt;url&gt; libs/vendor
+<span class="p">$</span> <span class="k">git clone</span> --recurse-submodules &lt;url&gt;    <span class="c"># cloner avec ses submodules</span>
+<span class="p">$</span> <span class="k">git submodule</span> update --init --recursive  <span class="c"># après un clone classique</span>
+<span class="p">$</span> <span class="k">git submodule</span> update --remote            <span class="c"># tirer la dernière version du submodule</span></code></pre>
+  <div class="warn">
+    <strong>Les submodules sont réputés capricieux.</strong> Le dépôt parent épingle un <em>commit précis</em>
+    du submodule (pas une branche) : oublier de committer/pusher le submodule, ou un clone sans
+    <code>--recurse-submodules</code>, sont des pièges classiques. Pour beaucoup d'équipes, un gestionnaire
+    de paquets ou un monorepo est préférable. À connaître, mais à n'employer qu'à bon escient.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 1</span><span class="ex-title">Stash pour changer de branche en urgence</span><span class="badge facile">Facile</span></div>
+      <p>Commence une modification non commitable. Un « bug urgent » arrive : bascule sur <code>main</code>
+      pour le corriger (commit), puis reviens et restaure ton travail en cours.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git stash</span> push -m <span class="o">"wip feature"</span>
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="c"># corrige le bug, commit…</span>
+<span class="p">$</span> <span class="k">git switch</span> -           <span class="c"># revient à la branche précédente</span>
+<span class="p">$</span> <span class="k">git stash</span> pop</code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 2</span><span class="ex-title">Porter un fix avec cherry-pick</span><span class="badge moyen">Moyen</span></div>
+      <p>Sur <code>main</code>, fais un commit « fix critique ». Crée une branche <code>release</code> partant
+      d'un commit <em>antérieur</em> à ce fix. Applique uniquement ce fix sur <code>release</code>, en
+      gardant la trace du commit d'origine.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git log</span> --oneline          <span class="c"># repère le hash du fix, ex : a1b2c3</span>
+<span class="p">$</span> <span class="k">git switch</span> release
+<span class="p">$</span> <span class="k">git cherry-pick</span> -x a1b2c3</code></pre>
+        <p>Le <code>-x</code> ajoute « (cherry picked from commit a1b2c3) » au message : traçabilité entre
+        branches.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 3</span><span class="ex-title">Taguer une release et la pousser</span><span class="badge facile">Facile</span></div>
+      <p>Crée un tag annoté <code>v1.0.0</code> sur ton dernier commit avec un message, vérifie son contenu,
+      puis pousse-le vers un remote (bare local). Confirme qu'un <code>git push</code> simple ne l'aurait
+      pas envoyé.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git tag</span> -a v1.0.0 -m <span class="o">"Première release"</span>
+<span class="p">$</span> <span class="k">git show</span> v1.0.0
+<span class="p">$</span> <span class="k">git push</span> origin v1.0.0     <span class="c"># obligatoire : les tags ne suivent pas push</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 4</span><span class="ex-title">Chasser un bug avec bisect</span><span class="badge avance">Avancé</span></div>
+      <p>Crée ~8 commits. Dans l'un d'eux « au milieu », introduis un bug (ex. une ligne
+      <code>echo BUG</code> dans un fichier). Utilise <code>git bisect</code> pour retrouver le premier
+      commit contenant cette ligne, en marquant good/bad à chaque étape.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git bisect</span> start
+<span class="p">$</span> <span class="k">git bisect</span> bad HEAD
+<span class="p">$</span> <span class="k">git bisect</span> good HEAD~7
+<span class="c"># à chaque commit proposé, teste la présence du bug puis :</span>
+<span class="p">$</span> <span class="k">git bisect</span> good     <span class="c"># ou bad</span>
+<span class="c"># … Git annonce "&lt;hash&gt; is the first bad commit"</span>
+<span class="p">$</span> <span class="k">git bisect</span> reset</code></pre>
+        <p>Bonus automatisé : <code>git bisect run grep -q BUG fichier.txt</code> laisse Git trouver seul le
+        coupable.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 5</span><span class="ex-title">Enquête : d'où vient cette ligne ?</span><span class="badge moyen">Moyen</span></div>
+      <p>Dans un fichier modifié plusieurs fois, utilise <code>git blame</code> pour identifier le commit
+      qui a introduit une ligne donnée, puis affiche le message et le diff complet de ce commit.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git blame</span> -L 10,10 fichier.txt   <span class="c"># le hash devant la ligne 10</span>
+<span class="p">$</span> <span class="k">git show</span> &lt;hash&gt;                   <span class="c"># message + diff du commit responsable</span></code></pre>
+        <p>Variante puissante : <code>git log -S"texte exact" -p</code> pour voir tous les commits qui ont
+        touché cette chaîne.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 6</span><span class="ex-title">Deux branches à la fois avec worktree</span><span class="badge avance">Avancé</span></div>
+      <p>Depuis ta branche de feature, crée un worktree séparé sur <code>main</code> dans un dossier voisin
+      pour bâtir un hotfix <strong>sans</strong> quitter ni stasher ta feature. Liste les worktrees, puis
+      nettoie.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git worktree</span> add ../hotfix main
+<span class="p">$</span> <span class="k">cd</span> ../hotfix          <span class="c"># dossier indépendant, sur main</span>
+<span class="c"># corrige, commit, push…</span>
+<span class="p">$</span> <span class="k">cd</span> -                  <span class="c"># retour à la feature, intacte</span>
+<span class="p">$</span> <span class="k">git worktree</span> list
+<span class="p">$</span> <span class="k">git worktree</span> remove ../hotfix</code></pre>
+        <p>Aucun stash, aucun switch : les deux branches vivent côte à côte sur le disque, partageant la
+        même base d'objets.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="05-annuler-recuperer.html"><span class="dir">← Précédent</span><span class="lbl">05 · Annuler &amp; récupérer</span></a>
+    <a class="next" href="07-workflows-pro.html"><span class="dir">Suivant →</span><span class="lbl">07 · Workflows pro</span></a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Branches &amp; fusion — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 02 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 02</span>
+    <h1>Branches &amp; fusion</h1>
+    <p class="lead">Les branches sont le cœur du travail collaboratif. Ici on voit comment elles bougent,
+    les deux façons de les réunir (fast-forward vs merge commit), et comment résoudre un conflit sans paniquer.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong>Commandes modernes</strong> : <code>git switch</code> (changer de branche, <code>-c</code> pour créer),
+      <code>git restore</code> (annuler des modifs, <code>--staged</code> pour désindexer). Elles remplacent
+      le <code>checkout</code> ambigu.</li>
+      <li><strong>Fast-forward</strong> : si la cible n'a pas divergé, Git avance juste le pointeur — aucun
+      merge commit. <code>--no-ff</code> force un merge commit pour garder la trace de la branche ;
+      <code>--ff-only</code> échoue si un vrai merge serait nécessaire.</li>
+      <li><strong>Merge à 3 voies</strong> : branches divergentes → Git combine l'ancêtre commun
+      (<code>merge-base</code>) + les deux sommets en un merge commit à <strong>2 parents</strong>.</li>
+      <li><strong>Conflit</strong> = Git te demande de trancher : édite le fichier, supprime les marqueurs
+      <code>&lt;&lt;&lt;/===/&gt;&gt;&gt;</code>, puis <code>git add</code> + <code>git merge --continue</code>
+      (ou <code>--abort</code> pour tout annuler). En bloc : <code>git checkout --ours/--theirs fichier</code>.</li>
+      <li><strong>En merge</strong> : <em>ours</em> = ta branche courante, <em>theirs</em> = la branche entrante
+      (ça s'inverse en rebase !). Ne pas confondre <code>-X ours</code> (zones en conflit seulement)
+      et <code>-s ours</code> (ignore toute l'autre branche).</li>
+      <li><strong><code>--squash</code></strong> : applique les changements sans committer — tu crées toi-même
+      un commit unique, sans merge commit.</li>
+      <li><strong>Ménage</strong> : <code>git branch --merged</code> / <code>--no-merged</code> ;
+      <code>git log main..feature</code> = commits dans feature mais pas dans main. Supprimer une branche
+      ne détruit pas ses commits.</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#creer">Créer &amp; naviguer</a></li>
+      <li><a href="#switch-restore">switch vs checkout</a></li>
+      <li><a href="#ff">Fast-forward</a></li>
+      <li><a href="#merge">Merge à 3 voies</a></li>
+      <li><a href="#conflits">Résoudre un conflit</a></li>
+      <li><a href="#strategies">Stratégies &amp; options</a></li>
+      <li><a href="#menage">Faire le ménage</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="creer">Créer et naviguer entre les branches</h2>
+  <p>Rappel du thème 01 : une branche est un pointeur mobile vers un commit. La créer est instantané.</p>
+  <pre><code><span class="p">$</span> <span class="k">git branch</span>                       <span class="c"># liste les branches locales (* = courante)</span>
+<span class="p">$</span> <span class="k">git branch</span> feature/login         <span class="c"># crée la branche mais N'y bascule PAS</span>
+<span class="p">$</span> <span class="k">git switch</span> feature/login         <span class="c"># bascule dessus</span>
+<span class="p">$</span> <span class="k">git switch</span> -c feature/login      <span class="c"># crée ET bascule en une commande</span>
+<span class="p">$</span> <span class="k">git branch</span> -v                    <span class="c"># liste avec le dernier commit de chacune</span>
+<span class="p">$</span> <span class="k">git branch</span> -d feature/login      <span class="c"># supprime (refuse si non fusionnée)</span>
+<span class="p">$</span> <span class="k">git branch</span> -D feature/login      <span class="c"># supprime de force</span>
+<span class="p">$</span> <span class="k">git branch</span> -m ancien nouveau     <span class="c"># renomme</span></code></pre>
+
+  <h2 id="switch-restore">switch / restore : les commandes modernes</h2>
+  <p>Historiquement, <code>git checkout</code> faisait <em>deux choses sans rapport</em> : changer de
+  branche <strong>et</strong> restaurer des fichiers. Source d'accidents classiques. Depuis Git 2.23,
+  deux commandes dédiées existent — préfère-les :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Intention</th><th>Commande moderne</th><th>Ancien équivalent</th></tr></thead>
+    <tbody>
+      <tr><td>Changer de branche</td><td><code>git switch &lt;branche&gt;</code></td><td><code>git checkout &lt;branche&gt;</code></td></tr>
+      <tr><td>Créer + basculer</td><td><code>git switch -c &lt;branche&gt;</code></td><td><code>git checkout -b &lt;branche&gt;</code></td></tr>
+      <tr><td>Annuler des modifs d'un fichier</td><td><code>git restore &lt;fichier&gt;</code></td><td><code>git checkout -- &lt;fichier&gt;</code></td></tr>
+      <tr><td>Retirer un fichier de l'index</td><td><code>git restore --staged &lt;fichier&gt;</code></td><td><code>git reset HEAD &lt;fichier&gt;</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="warn">
+    <strong>Piège fréquent.</strong> <code>git checkout fichier.txt</code> écrase silencieusement tes
+    modifications non commitées du fichier — <em>irrécupérables</em> car jamais stockées. <code>git restore</code>
+    fait pareil mais son nom rend l'intention explicite. Toujours vérifier <code>git status</code> avant.
+  </div>
+
+  <h2 id="ff">Fusion « fast-forward » : simplement avancer le pointeur</h2>
+  <p>Si la branche cible n'a <strong>pas divergé</strong> — c'est-à-dire que ton point de départ est
+  toujours le sommet de <code>main</code> — Git n'a aucun travail de fusion à faire. Il déplace simplement
+  le pointeur de <code>main</code> vers l'avant. Aucun commit de fusion n'est créé.</p>
+
+  <pre><code><span class="c">Avant :   main                 feature</span>
+<span class="c">            ▼                     ▼</span>
+<span class="c">   A ── B ──●          A ── B ── C ── D</span>
+
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git merge</span> feature
+Updating b1c2..d4e5
+Fast-forward
+
+<span class="c">Après :              main + feature</span>
+<span class="c">                          ▼</span>
+<span class="c">   A ── B ── C ── D       (main a juste "rattrapé" feature)</span></code></pre>
+
+  <div class="note">
+    <strong>Forcer un vrai commit de fusion.</strong> Pour garder une trace explicite qu'une branche a
+    existé (utile pour l'historique d'une équipe), utilise <code>git merge --no-ff feature</code>. Git crée
+    alors un merge commit même quand un fast-forward serait possible.
+  </div>
+
+  <h2 id="merge">Fusion à trois voies (three-way merge)</h2>
+  <p>Si les deux branches ont divergé (chacune a des commits que l'autre n'a pas), le fast-forward est
+  impossible. Git effectue une <strong>fusion à trois voies</strong> : il prend l'ancêtre commun, le sommet
+  de chaque branche, calcule les changements de part et d'autre, et les combine en un nouveau commit — le
+  <strong>merge commit</strong>, qui a <em>deux parents</em>.</p>
+
+  <pre><code><span class="c">Avant :</span>
+<span class="c">              ┌── C ── D   (feature)</span>
+<span class="c">   A ── B ────┤</span>
+<span class="c">              └── E ── F   (main)</span>
+
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git merge</span> feature
+
+<span class="c">Après :  M a deux parents (D et F)</span>
+<span class="c">              ┌── C ── D ──┐</span>
+<span class="c">   A ── B ────┤            M   (main)</span>
+<span class="c">              └── E ── F ──┘</span></code></pre>
+
+  <p>Les trois « voies » sont : l'<strong>ancêtre commun</strong> (B, trouvé par <code>git merge-base</code>),
+  le sommet de <strong>ta</strong> branche (F), et le sommet de <strong>l'autre</strong> (D). Git fusionne
+  automatiquement les changements qui ne se chevauchent pas. Quand les deux côtés modifient <em>les mêmes
+  lignes</em>, il ne peut pas décider seul : c'est un <strong>conflit</strong>.</p>
+
+  <h2 id="conflits">Résoudre un conflit, calmement</h2>
+  <p>Un conflit n'est pas une erreur : c'est Git qui te demande de trancher. Il met la fusion en pause et
+  marque les fichiers concernés.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git merge</span> feature
+Auto-merging config.yml
+CONFLICT (content): Merge conflict in config.yml
+Automatic merge failed; fix conflicts and then commit the result.
+
+<span class="p">$</span> <span class="k">git status</span>          <span class="c"># liste les fichiers "both modified"</span></code></pre>
+
+  <p>Ouvre le fichier : Git y insère des marqueurs délimitant les deux versions.</p>
+  <pre><code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD
+timeout: 30        <span class="c">← ta version (main)</span>
+=======
+timeout: 60        <span class="c">← la version entrante (feature)</span>
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; feature</code></pre>
+
+  <p>Édite le fichier pour obtenir le résultat final voulu, <strong>supprime les trois marqueurs</strong>
+  (<code>&lt;&lt;&lt;</code>, <code>===</code>, <code>&gt;&gt;&gt;</code>), puis marque le conflit comme résolu :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git add</span> config.yml           <span class="c"># "je confirme ma résolution"</span>
+<span class="p">$</span> <span class="k">git merge</span> --continue        <span class="c"># finalise le merge commit</span>
+
+<span class="c"># … ou tout annuler et revenir avant le merge :</span>
+<span class="p">$</span> <span class="k">git merge</span> --abort</code></pre>
+
+  <div class="tip">
+    <strong>Outils pour aller plus vite.</strong>
+    <ul>
+      <li><code>git diff</code> pendant un conflit montre les zones en conflit (format « combined diff »).</li>
+      <li><code>git checkout --ours config.yml</code> / <code>--theirs</code> : prend en bloc ta version / la leur.</li>
+      <li><code>git mergetool</code> : ouvre un outil visuel à 3 panneaux (VS Code, Meld, etc.).</li>
+      <li>Active <code>rerere</code> (<code>git config --global rerere.enabled true</code>) : Git mémorise ta
+      résolution et la rejoue automatiquement si le même conflit revient (fréquent en rebase).</li>
+    </ul>
+  </div>
+
+  <div class="note">
+    <strong>« ours » et « theirs » s'inversent en rebase !</strong> Pendant un <code>merge</code>, <em>ours</em>
+    = ta branche courante. Pendant un <code>rebase</code>, les rôles sont inversés car Git rejoue tes commits
+    par-dessus l'autre branche. On y revient au thème 03.
+  </div>
+
+  <h2 id="strategies">Stratégies &amp; options utiles</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Commande</th><th>Effet</th></tr></thead>
+    <tbody>
+      <tr><td><code>git merge --no-ff</code></td><td>Force un merge commit même si un fast-forward est possible (garde la trace de la branche).</td></tr>
+      <tr><td><code>git merge --ff-only</code></td><td>Fusionne uniquement si un fast-forward est possible, sinon échoue (historique 100&nbsp;% linéaire).</td></tr>
+      <tr><td><code>git merge --squash</code></td><td>Applique tous les changements de la branche mais ne crée <em>pas</em> de commit : tu committes toi-même un unique commit.</td></tr>
+      <tr><td><code>git merge -X ours</code></td><td>En cas de conflit, choisit automatiquement ta version pour les zones conflictuelles.</td></tr>
+      <tr><td><code>git merge -X theirs</code></td><td>Idem mais privilégie la branche entrante.</td></tr>
+      <tr><td><code>git merge --abort</code></td><td>Annule la fusion en cours et restaure l'état d'avant.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="warn">
+    <strong>Ne confonds pas <code>-X ours</code> et <code>-s ours</code>.</strong> <code>-X ours</code>
+    (une <em>option</em> de la stratégie par défaut) ne s'applique qu'aux zones en conflit. <code>-s ours</code>
+    (une <em>stratégie</em>) ignore <em>entièrement</em> le contenu de l'autre branche — dangereux, réservé
+    à des cas précis (marquer une branche comme fusionnée sans en prendre le code).
+  </div>
+
+  <h2 id="menage">Faire le ménage</h2>
+  <pre><code><span class="p">$</span> <span class="k">git branch</span> --merged           <span class="c"># branches déjà fusionnées dans la courante</span>
+<span class="p">$</span> <span class="k">git branch</span> --no-merged        <span class="c"># celles qui contiennent encore du travail non fusionné</span>
+<span class="p">$</span> <span class="k">git branch</span> -d feature/login   <span class="c"># suppression sûre (refuse si non fusionnée)</span></code></pre>
+  <p>Supprimer une branche ne détruit pas les commits : ils restent accessibles tant qu'ils sont dans
+  l'historique d'une autre branche (ou via le reflog, thème 05).</p>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 1</span><span class="ex-title">Provoquer un fast-forward</span><span class="badge facile">Facile</span></div>
+      <p>Depuis <code>main</code>, crée <code>feature</code>, fais-y deux commits, reviens sur <code>main</code>
+      (sans y committer) et fusionne. Confirme dans la sortie que c'est bien un « Fast-forward ». Puis
+      recommence avec <code>--no-ff</code> et observe la différence dans <code>git log --graph</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git switch</span> -c feature
+<span class="p">$</span> <span class="k">echo</span> 1 &gt; f.txt &amp;&amp; <span class="k">git add</span> . &amp;&amp; <span class="k">git commit</span> -m <span class="o">"c1"</span>
+<span class="p">$</span> <span class="k">echo</span> 2 &gt;&gt; f.txt &amp;&amp; <span class="k">git commit</span> -am <span class="o">"c2"</span>
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git merge</span> feature          <span class="c"># → "Fast-forward"</span></code></pre>
+        <p>Avec <code>--no-ff</code>, Git crée un merge commit et l'historique montre une bulle : la branche
+        reste visible. Le fast-forward, lui, produit un historique parfaitement linéaire.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 2</span><span class="ex-title">Fabriquer puis résoudre un conflit</span><span class="badge moyen">Moyen</span></div>
+      <p>Crée un fichier <code>couleur.txt</code> contenant <code>bleu</code> sur <code>main</code> et committe.
+      Sur une branche <code>rouge</code>, change la ligne en <code>rouge</code> et committe. Reviens sur
+      <code>main</code>, change la <em>même</em> ligne en <code>vert</code> et committe. Fusionne <code>rouge</code>
+      dans <code>main</code>, résous le conflit en gardant <code>violet</code>, et finalise.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">echo</span> bleu &gt; couleur.txt &amp;&amp; <span class="k">git add</span> . &amp;&amp; <span class="k">git commit</span> -m <span class="o">"bleu"</span>
+<span class="p">$</span> <span class="k">git switch</span> -c rouge
+<span class="p">$</span> <span class="k">echo</span> rouge &gt; couleur.txt &amp;&amp; <span class="k">git commit</span> -am <span class="o">"rouge"</span>
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">echo</span> vert &gt; couleur.txt &amp;&amp; <span class="k">git commit</span> -am <span class="o">"vert"</span>
+<span class="p">$</span> <span class="k">git merge</span> rouge            <span class="c"># CONFLICT</span>
+<span class="c"># édite couleur.txt → "violet", supprime les marqueurs</span>
+<span class="p">$</span> <span class="k">git add</span> couleur.txt
+<span class="p">$</span> <span class="k">git merge</span> --continue</code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 3</span><span class="ex-title">--ours / --theirs en bloc</span><span class="badge moyen">Moyen</span></div>
+      <p>Reproduis un conflit sur un fichier. Cette fois, au lieu d'éditer à la main, résous-le en prenant
+      <strong>entièrement</strong> la version entrante avec <code>git checkout --theirs</code>. Vérifie le
+      contenu, puis finalise.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git merge</span> autre-branche       <span class="c"># CONFLICT sur fichier.txt</span>
+<span class="p">$</span> <span class="k">git checkout</span> --theirs fichier.txt   <span class="c"># prend la version de autre-branche</span>
+<span class="p">$</span> <span class="k">git add</span> fichier.txt
+<span class="p">$</span> <span class="k">git merge</span> --continue</code></pre>
+        <p>Souviens-toi : en <em>merge</em>, <code>--theirs</code> = la branche que tu fusionnes ;
+        <code>--ours</code> = ta branche courante.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 4</span><span class="ex-title">Merge --squash</span><span class="badge moyen">Moyen</span></div>
+      <p>Sur une branche <code>brouillon</code>, fais 4 petits commits désordonnés. Intègre-les dans
+      <code>main</code> en un <strong>seul</strong> commit propre, sans merge commit, grâce à
+      <code>--squash</code>. Vérifie que <code>main</code> n'a gagné qu'un commit.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git merge</span> --squash brouillon   <span class="c"># applique les changements dans l'index</span>
+<span class="p">$</span> <span class="k">git commit</span> -m <span class="o">"Ajout fonctionnalité X"</span>   <span class="c"># TU crées le commit unique</span></code></pre>
+        <p><code>--squash</code> n'enregistre pas la relation de fusion : <code>main</code> ne « connaît »
+        pas la branche. Idéal pour condenser un travail exploratoire.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 5</span><span class="ex-title">Trouver ce qui reste à fusionner</span><span class="badge avance">Avancé</span></div>
+      <p>Tu as plusieurs branches locales. Liste celles qui sont <strong>déjà</strong> fusionnées dans
+      <code>main</code> (candidates à suppression) et celles qui ne le sont <strong>pas</strong>. Puis
+      affiche les commits présents dans <code>feature</code> mais absents de <code>main</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git branch</span> --merged            <span class="c"># sûres à supprimer</span>
+<span class="p">$</span> <span class="k">git branch</span> --no-merged         <span class="c"># contiennent encore du travail</span>
+<span class="p">$</span> <span class="k">git log</span> main..feature --oneline   <span class="c"># commits dans feature, pas dans main</span></code></pre>
+        <p>La notation <code>A..B</code> = « les commits accessibles depuis B mais pas depuis A ».
+        Extrêmement utile pour préparer une PR ou vérifier ce qu'une branche apporte.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="01-fondamentaux.html"><span class="dir">← Précédent</span><span class="lbl">01 · Fondamentaux</span></a>
+    <a class="next" href="03-rebase.html"><span class="dir">Suivant →</span><span class="lbl">03 · Rebase &amp; réécriture</span></a>
+  </div>
+
+</div>
+</body>
+</html>

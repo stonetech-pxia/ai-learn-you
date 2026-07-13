@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 08 · Le hotfix à rapatrier</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 08 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 08</span>
+    <h1>Le hotfix à rapatrier</h1>
+    <p class="lead">Un correctif de sécurité coincé au milieu de commits qui ne doivent surtout pas
+    partir en production. Il faut l'extraire, lui seul.</p>
+    <div class="meta">
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <span>· 20 min ·</span>
+      <span>Compétence : <strong>cherry-pick</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Une faille de sécurité (CVE-2025-001) a été corrigée sur <code>main</code> : la fonction
+  <code>prix()</code> rejette désormais les prix négatifs.</p>
+
+  <p>Problème : un client tourne encore en <code>release/2.4</code>, une branche figée. Il faut lui
+  porter <strong>ce correctif, et uniquement lui</strong>.</p>
+
+  <p>Or sur <code>main</code>, le correctif est <strong>coincé au milieu</strong> d'autres commits
+  qui ne doivent surtout pas partir en 2.4 :</p>
+
+  <pre><code>feat: fonctions beta non testees             <span class="c">← non</span>
+feat: tracking analytics                    <span class="c">← non</span>
+fix(securite): rejette les prix negatifs    <span class="o">← OUI, celui-ci</span>
+feat: nouvelle interface (incompatible 2.4) <span class="c">← non</span>
+feat: calcul du prix TTC                    <span class="c">← déjà dans 2.4</span></code></pre>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline main
+<span class="p">$</span> <span class="k">git log</span> --oneline release/2.4      <span class="c"># 2 commits, s'arrête avant le fix</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <ol>
+      <li>Porte <strong>uniquement</strong> le commit de sécurité sur <code>release/2.4</code>.</li>
+      <li>Le message du commit porté doit conserver une <strong>trace de son origine</strong>
+      (le hash du commit d'origine sur <code>main</code>), pour que l'équipe puisse remonter la filiation.</li>
+      <li><code>release/2.4</code> ne doit contenir ni <code>ui.py</code>, ni <code>analytics.py</code>,
+      ni <code>beta.py</code>.</li>
+      <li>Tague le résultat <code>v2.4.1</code> (tag annoté, message
+      <code>Correctif de securite CVE-2025-001</code>).</li>
+    </ol>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li>Interdit de fusionner <code>main</code> dans <code>release/2.4</code>.</li>
+    <li>Interdit de copier-coller le code à la main : le commit doit être <strong>porté</strong> par Git.</li>
+    <li>Le hash du commit porté sera différent de l'original — explique pourquoi.</li>
+  </ul>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Pourquoi le commit porté a-t-il un hash différent alors que le diff est identique ?</li>
+    <li>Que fait exactement l'option <code>-x</code> de <code>cherry-pick</code> ?</li>
+    <li>Si le fix avait touché une ligne modifiée entre-temps sur <code>release/2.4</code>, que se
+    serait-il passé ? Comment t'en sortir ?</li>
+    <li>Quand <code>cherry-pick</code> est-il un mauvais choix, comparé à un <code>merge</code> ou
+    un <code>rebase</code> ?</li>
+    <li><strong>Bonus :</strong> que fait <code>git cherry -v main release/2.4</code> ?
+    Essaie-le avant et après.</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git switch</span> release/2.4
+<span class="p">$</span> <span class="k">git log</span> --oneline | wc -l                        <span class="c"># → 3</span>
+<span class="p">$</span> <span class="k">grep</span> -q <span class="o">"prix negatif"</span> prix.py &amp;&amp; <span class="k">echo</span> <span class="o">"fix présent"</span>
+<span class="p">$</span> <span class="k">test</span> ! -f ui.py &amp;&amp; <span class="k">test</span> ! -f analytics.py &amp;&amp; <span class="k">test</span> ! -f beta.py
+<span class="p">$</span> <span class="k">git log</span> -1 --format=%B | grep -q <span class="o">"cherry picked from"</span>   <span class="c"># traçabilité</span>
+<span class="p">$</span> <span class="k">git tag</span> -n1 v2.4.1                               <span class="c"># tag annoté avec message</span>
+<span class="p">$</span> <span class="k">git cat-file</span> -t v2.4.1                           <span class="c"># → tag (et non "commit")</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 08</code></pre>
+
+  <div class="pager">
+    <a href="../07-mauvaise-base/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">07 · Greffée sur la mauvaise branche</span></a>
+    <a class="next" href="../09-push-divergent/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">09 · Le push qui écrase</span></a>
+  </div>
+
+</div>
+</body>
+</html>

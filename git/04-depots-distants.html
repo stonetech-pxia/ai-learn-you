@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Dépôts distants &amp; collaboration — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 04 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 04</span>
+    <h1>Dépôts distants &amp; collaboration</h1>
+    <p class="lead">Git est distribué : chaque clone est un dépôt complet. Ce thème clarifie la mécanique
+    fetch/pull/push, les branches de suivi, et les gestes qui évitent d'écraser le travail des autres.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong>Remote = un nom pour une URL</strong> (<code>origin</code> par convention).
+      <code>git remote -v</code>, <code>add</code>, <code>set-url</code>, <code>show origin</code>.</li>
+      <li><strong><code>origin/main</code> est un instantané en lecture seule</strong> du remote, mis à jour
+      uniquement par <code>fetch</code>/<code>pull</code> — jamais tout seul.</li>
+      <li><strong>fetch ≠ pull</strong> : <code>fetch</code> télécharge et met à jour <code>origin/*</code>
+      sans toucher à tes branches (100 % sûr) ; <code>pull</code> = fetch + merge/rebase automatique.
+      Bon réflexe : <code>fetch</code>, inspecter avec <code>git log HEAD..origin/main</code>, puis intégrer.</li>
+      <li><strong>Upstream</strong> : <code>git push -u origin branche</code> la première fois ; ensuite
+      <code>push</code>/<code>pull</code> tout court, et <code>git status</code> affiche ahead/behind.</li>
+      <li><strong><code>pull --rebase</code></strong> : rejoue tes commits locaux non poussés au-dessus des
+      commits distants — pas de merge commit parasite. <code>git config --global pull.rebase true</code>.</li>
+      <li><strong>Après un rebase local d'une branche déjà poussée</strong> :
+      <code>git push --force-with-lease</code> (refuse si quelqu'un a poussé entre-temps).
+      Jamais <code>--force</code> brut, jamais sur une branche partagée.</li>
+      <li><strong>Modèle fork</strong> : <code>origin</code> = ton fork (tu pousses),
+      <code>upstream</code> = dépôt d'origine (tu tires) : <code>fetch upstream</code> →
+      <code>rebase upstream/main</code> → <code>push origin main</code>.</li>
+      <li><strong>Ménage distant</strong> : <code>git push origin --delete branche</code>,
+      <code>git fetch --prune</code>.</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#remotes">Les remotes</a></li>
+      <li><a href="#tracking">Branches de suivi</a></li>
+      <li><a href="#fetch-pull">fetch vs pull</a></li>
+      <li><a href="#push">push &amp; upstream</a></li>
+      <li><a href="#pull-rebase">pull --rebase</a></li>
+      <li><a href="#force-lease">force-with-lease</a></li>
+      <li><a href="#fork">Fork &amp; upstream</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="remotes">Un « remote » n'est qu'un raccourci d'URL</h2>
+  <p>Un remote est un nom lisible pointant vers l'URL d'un autre dépôt. Par convention, le remote principal
+  s'appelle <code>origin</code> — mais ce n'est qu'une convention, rien de magique.</p>
+  <pre><code><span class="p">$</span> <span class="k">git remote</span> -v                         <span class="c"># liste les remotes et leurs URLs</span>
+<span class="p">$</span> <span class="k">git remote</span> add origin git@github.com:moi/projet.git
+<span class="p">$</span> <span class="k">git remote</span> rename origin upstream      <span class="c"># renomme</span>
+<span class="p">$</span> <span class="k">git remote</span> set-url origin &lt;nouvelle-url&gt;
+<span class="p">$</span> <span class="k">git remote</span> show origin                  <span class="c"># détails : branches suivies, état</span></code></pre>
+
+  <h2 id="tracking">Branches locales, distantes, et de suivi</h2>
+  <p>Trois notions à ne pas confondre :</p>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Type</th><th>Exemple</th><th>Ce que c'est</th></tr></thead>
+    <tbody>
+      <tr><td>Branche locale</td><td><code>main</code></td><td>Ta branche de travail, que tu déplaces en committant.</td></tr>
+      <tr><td>Branche de suivi distante</td><td><code>origin/main</code></td><td>Un <em>instantané en lecture seule</em> de l'état du remote lors du dernier <code>fetch</code>. Tu ne committes jamais dessus.</td></tr>
+      <tr><td>Branche distante réelle</td><td><code>main</code> sur le serveur</td><td>Ce qui existe vraiment côté serveur, potentiellement plus récent que ce que tu as vu.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="note">
+    <strong>Point crucial.</strong> <code>origin/main</code> ne se met <em>pas</em> à jour tout seul. Elle
+    ne bouge que quand tu fais <code>git fetch</code> (ou <code>pull</code>). Si un collègue pousse du code,
+    ton <code>origin/main</code> reste « périmé » jusqu'à ton prochain fetch. Beaucoup de confusions
+    viennent de là.
+  </div>
+
+  <h2 id="fetch-pull">fetch vs pull : la distinction essentielle</h2>
+  <p><strong><code>git fetch</code></strong> télécharge les nouveaux commits du serveur et met à jour tes
+  branches de suivi (<code>origin/*</code>). Il <em>ne touche pas</em> à tes branches locales ni à tes
+  fichiers. C'est une opération 100&nbsp;% sûre.</p>
+  <p><strong><code>git pull</code></strong> = <code>git fetch</code> <strong>+</strong> intégration
+  automatique (merge ou rebase) de <code>origin/&lt;branche&gt;</code> dans ta branche locale.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git fetch</span> origin              <span class="c"># récupère, ne modifie rien de local</span>
+<span class="p">$</span> <span class="k">git log</span> HEAD..origin/main --oneline   <span class="c"># que va apporter le pull ?</span>
+<span class="p">$</span> <span class="k">git merge</span> origin/main         <span class="c"># intègre quand TU décides</span>
+
+<span class="c"># pull = les 2 étapes d'un coup :</span>
+<span class="p">$</span> <span class="k">git pull</span> origin main</code></pre>
+
+  <div class="tip">
+    <strong>Bonne habitude pro.</strong> <code>git fetch</code> d'abord, inspecte ce qui arrive
+    (<code>git log HEAD..origin/main</code>), <em>puis</em> intègre. Un <code>pull</code> aveugle peut
+    déclencher un merge ou des conflits au pire moment. Fetch = regarder avant de traverser.
+  </div>
+
+  <h2 id="push">push &amp; suivi amont (upstream)</h2>
+  <p><code>git push</code> envoie tes commits locaux vers le serveur et fait avancer la branche distante.
+  La première fois qu'une branche part, associe-la à son homologue distante (<em>upstream</em>) :</p>
+  <pre><code><span class="p">$</span> <span class="k">git push</span> -u origin feature/login   <span class="c"># -u = --set-upstream (à faire 1 fois)</span>
+
+<span class="c"># ensuite, un simple :</span>
+<span class="p">$</span> <span class="k">git push</span>                             <span class="c"># sait où pousser</span>
+<span class="p">$</span> <span class="k">git pull</span>                             <span class="c"># sait d'où tirer</span></code></pre>
+  <p>L'upstream fait aussi apparaître les indications « ahead/behind » dans <code>git status</code>
+  (« ta branche est en avance de 2 commits sur origin/main »).</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git push</span> origin --delete vieille-branche   <span class="c"># supprime une branche distante</span>
+<span class="p">$</span> <span class="k">git fetch</span> --prune                            <span class="c"># nettoie les origin/* disparues</span></code></pre>
+
+  <h2 id="pull-rebase">pull --rebase : un historique linéaire par défaut</h2>
+  <p>Le <code>pull</code> classique fait un <em>merge</em> quand ta branche locale et le remote ont divergé,
+  créant des « merge commits » parasites (« Merge branch 'main' of origin… »). Souvent indésirable.</p>
+  <pre><code><span class="p">$</span> <span class="k">git pull</span> --rebase origin main    <span class="c"># rejoue TES commits locaux au-dessus des leurs</span>
+
+<span class="c"># Pour en faire le comportement par défaut :</span>
+<span class="p">$</span> <span class="k">git config</span> --global pull.rebase true</code></pre>
+  <p>Avec <code>--rebase</code>, tes commits locaux non poussés sont replacés proprement au-dessus des
+  nouveaux commits distants. Historique linéaire, pas de merge commit parasite.</p>
+  <div class="warn">
+    <strong>Rappel de la règle d'or (thème 03).</strong> <code>pull --rebase</code> ne réécrit que tes
+    commits <em>locaux non encore poussés</em>. C'est sûr. Il ne touche pas aux commits déjà partagés.
+  </div>
+
+  <h2 id="force-lease">Pousser une branche réécrite : <code>--force-with-lease</code></h2>
+  <p>Après un rebase ou un amend sur ta branche de feature, l'historique local diverge de la version
+  distante : un <code>push</code> normal est refusé (« non-fast-forward »). Il faut forcer — mais
+  <strong>pas</strong> avec le brutal <code>--force</code>.</p>
+
+  <div class="danger">
+    <strong><code>git push --force</code> écrase aveuglément la branche distante</strong>, y compris des
+    commits qu'un collègue aurait poussés entre-temps et que tu n'as pas vus. Travail perdu.
+  </div>
+
+  <pre><code><span class="p">$</span> <span class="k">git push</span> --force-with-lease</code></pre>
+  <p><code>--force-with-lease</code> ne force que si la branche distante est <em>toujours à l'endroit où tu
+  l'avais vue la dernière fois</em>. Si quelqu'un a poussé entre-temps, Git refuse et t'avertit au lieu
+  d'écraser. C'est le « force poli », à utiliser systématiquement.</p>
+
+  <div class="tip">
+    <strong>Réflexe.</strong> Sur ta branche de feature perso, après rebase :
+    <code>git push --force-with-lease</code>. Jamais <code>--force</code> tout court. Jamais sur une
+    branche partagée comme <code>main</code>.
+  </div>
+
+  <h2 id="fork">Modèle fork : origin + upstream</h2>
+  <p>En open source (et dans beaucoup d'entreprises), tu travailles sur un <em>fork</em>. Convention :</p>
+  <ul>
+    <li><code>origin</code> → <strong>ton</strong> fork (tu y pousses).</li>
+    <li><code>upstream</code> → le dépôt <strong>d'origine</strong> (tu en tires les mises à jour).</li>
+  </ul>
+  <pre><code><span class="p">$</span> <span class="k">git clone</span> git@github.com:moi/projet.git      <span class="c"># origin = ton fork</span>
+<span class="p">$</span> <span class="k">git remote</span> add upstream git@github.com:orga/projet.git
+
+<span class="c"># Rester à jour avec le projet d'origine :</span>
+<span class="p">$</span> <span class="k">git fetch</span> upstream
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git rebase</span> upstream/main          <span class="c"># ou merge, selon la convention</span>
+<span class="p">$</span> <span class="k">git push</span> origin main                <span class="c"># synchronise ton fork</span></code></pre>
+
+  <div class="note">
+    <strong>clone vs fetch/pull.</strong> <code>git clone</code> = créer une copie locale complète d'un
+    dépôt distant la <em>première</em> fois (crée automatiquement le remote <code>origin</code> et une
+    branche de suivi). Ensuite, on ne clone plus : on <code>fetch</code>/<code>pull</code> pour se mettre
+    à jour.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Astuce sans serveur : tu peux simuler un remote localement avec un dépôt « bare » :
+    <code>git init --bare /tmp/remote.git</code>, puis <code>git remote add origin /tmp/remote.git</code>.
+    Tu obtiens un vrai remote pour t'entraîner à push/fetch/pull.</p>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 1</span><span class="ex-title">Créer un remote local &amp; pousser</span><span class="badge facile">Facile</span></div>
+      <p>Crée un dépôt bare comme remote, connecte-le en <code>origin</code>, et pousse ta branche
+      <code>main</code> avec suivi amont. Confirme que <code>git status</code> affiche désormais le lien
+      avec <code>origin/main</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git init</span> --bare /tmp/remote.git
+<span class="p">$</span> <span class="k">git remote</span> add origin /tmp/remote.git
+<span class="p">$</span> <span class="k">git push</span> -u origin main
+<span class="p">$</span> <span class="k">git status</span>          <span class="c"># "Your branch is up to date with 'origin/main'"</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 2</span><span class="ex-title">fetch ≠ pull</span><span class="badge moyen">Moyen</span></div>
+      <p>Depuis un second clone du remote, pousse un nouveau commit. Reviens au premier dépôt et fais
+      <strong>seulement</strong> <code>git fetch</code>. Montre que <code>main</code> local n'a pas bougé
+      mais que <code>origin/main</code> est en avance. Affiche le commit qui arrivera au prochain merge.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git fetch</span> origin
+<span class="p">$</span> <span class="k">git status</span>                 <span class="c">← "behind by 1 commit"</span>
+<span class="p">$</span> <span class="k">git log</span> main..origin/main --oneline    <span class="c">← le commit entrant</span>
+<span class="p">$</span> <span class="k">git merge</span> origin/main       <span class="c"># l'intègre quand tu veux</span></code></pre>
+        <p>Preuve que <code>fetch</code> ne modifie que les branches de suivi, jamais tes fichiers.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 3</span><span class="ex-title">pull --rebase pour éviter un merge commit</span><span class="badge moyen">Moyen</span></div>
+      <p>Fabrique une divergence : un commit local <em>non poussé</em> ET un commit poussé par un autre
+      clone. Récupère avec <code>pull --rebase</code> et vérifie dans <code>git log --graph</code> qu'aucun
+      merge commit « Merge branch… » n'apparaît.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git pull</span> --rebase origin main
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph</code></pre>
+        <p>Ton commit local est rejoué <em>au-dessus</em> du commit distant : ligne droite, pas de bulle de
+        merge. Compare avec un <code>pull</code> normal (qui, lui, créerait un merge commit).</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 4</span><span class="ex-title">Rebaser puis pousser proprement</span><span class="badge avance">Avancé</span></div>
+      <p>Sur une branche <code>feature</code> déjà poussée (à toi seul), fais un <code>rebase -i</code> pour
+      squasher tes commits. Le <code>push</code> normal sera refusé. Republie sans écraser aveuglément le
+      travail d'un éventuel collègue.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git rebase</span> -i origin/feature
+<span class="c"># squash …</span>
+<span class="p">$</span> <span class="k">git push</span> --force-with-lease</code></pre>
+        <p><code>--force-with-lease</code> vérifie que <code>origin/feature</code> est resté où tu l'avais
+        vu. Si un collègue avait poussé entre-temps, Git refuse — au lieu d'effacer son travail comme le
+        ferait <code>--force</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 5</span><span class="ex-title">Simuler le workflow fork</span><span class="badge avance">Avancé</span></div>
+      <p>Avec deux dépôts bare (un « upstream », un « fork »), configure <code>origin</code> = fork et
+      <code>upstream</code> = amont. Pousse du code sur upstream depuis un autre clone, puis synchronise ta
+      <code>main</code> locale depuis <code>upstream/main</code> et répercute sur ton fork.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git remote</span> add upstream /tmp/upstream.git
+<span class="p">$</span> <span class="k">git fetch</span> upstream
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git rebase</span> upstream/main
+<span class="p">$</span> <span class="k">git push</span> origin main</code></pre>
+        <p>C'est exactement le geste « garder son fork à jour » que tu répéteras en open source.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="03-rebase.html"><span class="dir">← Précédent</span><span class="lbl">03 · Rebase</span></a>
+    <a class="next" href="05-annuler-recuperer.html"><span class="dir">Suivant →</span><span class="lbl">05 · Annuler &amp; récupérer</span></a>
+  </div>
+
+</div>
+</body>
+</html>

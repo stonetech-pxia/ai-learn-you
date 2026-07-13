@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 06 · La chasse au bug</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 06 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 06</span>
+    <h1>La chasse au bug</h1>
+    <p class="lead">Quinze commits, un seul a cassé la calculatrice, et son message ne dit rien
+    d'évident. Trouve-le en quatre tests, pas en quinze.</p>
+    <div class="meta">
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <span>· 20 min ·</span>
+      <span>Compétence : <strong>git bisect</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p><code>calc.sh</code> est une calculatrice minimaliste :</p>
+  <pre><code><span class="p">$</span> <span class="k">sh</span> calc.sh 2 3      <span class="c"># doit afficher 5</span></code></pre>
+
+  <p>À la version <code>v1.0.0</code>, elle fonctionnait. Aujourd'hui, à <code>HEAD</code>, elle
+  affiche <strong>6</strong>.</p>
+
+  <p>Entre les deux : <strong>15 commits</strong>, dont 14 ne touchent que le
+  <code>CHANGELOG.md</code>. Un seul a cassé la calculatrice.</p>
+
+  <p>Un script de test non versionné est fourni : <code>test.sh</code>. Il renvoie <code>0</code>
+  si tout va bien, <code>1</code> si le bug est présent.</p>
+
+  <pre><code><span class="p">$</span> <span class="k">sh</span> test.sh ; <span class="k">echo</span> $?    <span class="c"># → 1 aujourd'hui</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <ol>
+      <li>Trouve <strong>le premier commit</strong> qui introduit le bug, en utilisant une recherche
+      par dichotomie plutôt qu'en lisant les 15 diffs.</li>
+      <li>Fais-le d'abord <strong>manuellement</strong> (en marquant good/bad à chaque étape).
+      Compte le nombre de tests que tu as dû faire.</li>
+      <li>Recommence en <strong>automatisant</strong> avec <code>test.sh</code> : Git doit trouver
+      le coupable tout seul.</li>
+      <li>Une fois le commit identifié, corrige le bug sur <code>main</code> avec un commit
+      <code>fix(calc): retablit l'addition correcte</code>.</li>
+    </ol>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li>Interdit de lire l'historique de <code>calc.sh</code> (<code>git log -p calc.sh</code> est
+    une triche : ça répond immédiatement). Ici, on s'entraîne à la dichotomie — imagine 3 000 commits.</li>
+    <li><code>test.sh</code> n'est pas suivi par Git : il doit survivre à tous les checkouts. Vérifie-le.</li>
+  </ul>
+
+  <h2>Commandes de départ</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">sh</span> test.sh; <span class="k">echo</span> $?          <span class="c"># 1 → le bug est là</span>
+<span class="p">$</span> <span class="k">git bisect</span> start
+<span class="p">$</span> <span class="k">git bisect</span> bad               <span class="c"># HEAD est cassé</span>
+<span class="p">$</span> <span class="k">git bisect</span> good v1.0.0        <span class="c"># cette version marchait</span>
+<span class="c"># … Git te déplace sur un commit à mi-chemin, à toi de jouer</span></code></pre>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Avec 15 commits, combien de tests la dichotomie demande-t-elle au maximum ? Et avec
+    1 000 commits ? Quelle formule ?</li>
+    <li>Pourquoi <code>test.sh</code> doit-il impérativement rester <strong>non versionné</strong> ?</li>
+    <li>Que signifie le code de sortie <code>125</code> pour <code>git bisect run</code> ?</li>
+    <li>Comment revenir à ton état initial après une session de bisect ?</li>
+    <li>Le bug ici est déterministe. Que se passerait-il si le bug n'apparaissait qu'une fois sur deux ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="c"># après bisect, Git a annoncé "&lt;hash&gt; is the first bad commit"</span>
+<span class="p">$</span> <span class="k">git bisect</span> reset
+<span class="p">$</span> <span class="k">sh</span> test.sh; <span class="k">echo</span> $?          <span class="c"># → 0 après ton correctif</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline -1         <span class="c"># → fix(calc): retablit l'addition correcte</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 06</code></pre>
+
+  <div class="pager">
+    <a href="../05-secret-fuite/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">05 · La clé qui fuit</span></a>
+    <a class="next" href="../07-mauvaise-base/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">07 · Greffée sur la mauvaise branche</span></a>
+  </div>
+
+</div>
+</body>
+</html>

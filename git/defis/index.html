@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défis Git — 10 dépôts à réparer</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Tutoriels</a>
+  <span class="crumb">Défis pratiques</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Entraînement · 10 dépôts cassés</span>
+    <h1>Défis Git</h1>
+    <p class="lead">Dix vrais dépôts Git placés dans un état problématique. Contrairement aux
+    tutoriels, aucun ne te dit quelle commande utiliser : à toi de diagnostiquer, d'expérimenter,
+    et de réparer.</p>
+  </header>
+
+  <div class="note">
+    <strong>Comment jouer.</strong> Ouvre l'énoncé d'un défi, puis va dans son sous-dossier
+    <code>depot/</code> — c'est là que se trouve le dépôt cassé. Casse, expérimente, rate :
+    tout se réinitialise avec <code>bash generer.sh &lt;numéro&gt;</code>.
+  </div>
+
+  <h2>Les dix défis</h2>
+
+  <div class="card-grid">
+
+    <a class="theme-card" href="01-commits-fantomes/ENONCE.html">
+      <span class="num">Défi 01</span>
+      <h3>Les commits fantômes</h3>
+      <p>Un <code>reset --hard</code> a effacé quatre commits. Aucun remote, aucune sauvegarde.</p>
+      <span class="stars">★<span class="off">★★★★</span></span>
+      <div class="tags"><span class="tag">reflog</span><span class="tag">reset</span></div>
+    </a>
+
+    <a class="theme-card" href="02-branche-disparue/ENONCE.html">
+      <span class="num">Défi 02</span>
+      <h3>La branche disparue</h3>
+      <p>Trois semaines de travail supprimées… et le reflog a été effacé. La solution du défi 01 ne marche plus.</p>
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <div class="tags"><span class="tag">fsck</span><span class="tag">objets orphelins</span></div>
+    </a>
+
+    <a class="theme-card" href="03-conflit-triple/ENONCE.html">
+      <span class="num">Défi 03</span>
+      <h3>Le conflit à trois têtes</h3>
+      <p>Un merge, trois conflits de natures différentes. Aucune version telle quelle n'est la bonne.</p>
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <div class="tags"><span class="tag">merge</span><span class="tag">modify/delete</span></div>
+    </a>
+
+    <a class="theme-card" href="04-historique-sale/ENONCE.html">
+      <span class="num">Défi 04</span>
+      <h3>L'historique honteux</h3>
+      <p>Huit commits nommés « wip », « typo », « aaa ». Ton tech lead refuse de relire ça.</p>
+      <span class="stars">★★<span class="off">★★★</span></span>
+      <div class="tags"><span class="tag">rebase -i</span><span class="tag">squash</span></div>
+    </a>
+
+    <a class="theme-card" href="05-secret-fuite/ENONCE.html">
+      <span class="num">Défi 05</span>
+      <h3>La clé qui fuit</h3>
+      <p>Une clé Stripe en clair, commitée il y a cinq commits. <code>git rm</code> ne suffira pas.</p>
+      <span class="stars">★★★★<span class="off">★</span></span>
+      <div class="tags"><span class="tag">filter-repo</span><span class="tag">sécurité</span></div>
+    </a>
+
+    <a class="theme-card" href="06-chasse-au-bug/ENONCE.html">
+      <span class="num">Défi 06</span>
+      <h3>La chasse au bug</h3>
+      <p>Quinze commits, un seul a cassé la calculatrice. Trouve-le en quatre tests.</p>
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <div class="tags"><span class="tag">bisect</span><span class="tag">bisect run</span></div>
+    </a>
+
+    <a class="theme-card" href="07-mauvaise-base/ENONCE.html">
+      <span class="num">Défi 07</span>
+      <h3>Greffée sur la mauvaise branche</h3>
+      <p>Ta feature part de <code>dev</code> au lieu de <code>main</code>. Le réflexe naturel donne un mauvais résultat.</p>
+      <span class="stars">★★★★<span class="off">★</span></span>
+      <div class="tags"><span class="tag">rebase --onto</span></div>
+    </a>
+
+    <a class="theme-card" href="08-hotfix-a-porter/ENONCE.html">
+      <span class="num">Défi 08</span>
+      <h3>Le hotfix à rapatrier</h3>
+      <p>Un correctif de sécurité coincé au milieu de commits qui ne doivent pas partir en production.</p>
+      <span class="stars">★★★<span class="off">★★</span></span>
+      <div class="tags"><span class="tag">cherry-pick</span><span class="tag">tags</span></div>
+    </a>
+
+    <a class="theme-card" href="09-push-divergent/ENONCE.html">
+      <span class="num">Défi 09</span>
+      <h3>Le push qui écrase</h3>
+      <p>Avec un <strong>vrai remote</strong>. Détruis le travail d'un collègue, répare-le, puis fais les choses bien.</p>
+      <span class="stars">★★★★<span class="off">★</span></span>
+      <div class="tags"><span class="tag">force-with-lease</span><span class="tag">remote</span></div>
+    </a>
+
+    <a class="theme-card" href="10-le-grand-menage/ENONCE.html">
+      <span class="num">Défi 10</span>
+      <h3>Le grand ménage</h3>
+      <p><strong>Boss final.</strong> Rebase, conflits en série, purge de fichier, commits conventionnels, push forcé.</p>
+      <span class="stars">★★★★★</span>
+      <div class="tags"><span class="tag">tout combiné</span></div>
+    </a>
+
+  </div>
+
+  <h2>Ordre conseillé</h2>
+  <p>Plutôt que l'ordre numérique, suis la difficulté croissante :</p>
+  <pre><code>01 → 04 → 06 → 08 → 03 → 02 → 07 → 05 → 09 → 10</code></pre>
+
+  <h2>Réinitialiser un défi</h2>
+  <p>Chaque défi se régénère dans son état d'origine, indépendamment des autres. Ton énoncé
+  n'est jamais touché.</p>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> generer.sh 03      <span class="c"># réinitialise le défi 03</span>
+<span class="p">$</span> <span class="k">bash</span> generer.sh         <span class="c"># réinitialise TOUS les défis</span></code></pre>
+
+  <h2>Quelques pièges tendus exprès</h2>
+  <p>Ces défis contiennent des chausse-trappes que tu rencontreras en vrai :</p>
+  <ul>
+    <li>Le <strong>02</strong> neutralise la solution du 01 (reflog effacé) pour te forcer à connaître <code>git fsck</code>.</li>
+    <li>Le <strong>07</strong> est conçu pour que <code>git rebase main</code>, le réflexe naturel, donne un
+    <strong>mauvais</strong> résultat silencieusement.</li>
+    <li>Le <strong>09</strong> te fait découvrir que <code>git pull --rebase</code> peut <strong>supprimer ton commit</strong> sans rien dire.</li>
+    <li>Le <strong>10</strong> récompense l'ordre « nettoyer puis rebaser » et punit l'inverse.</li>
+  </ul>
+
+  <h2>Solutions</h2>
+  <div class="warn">
+    <strong>N'ouvre les solutions qu'après avoir vraiment bloqué 20 minutes.</strong> Plusieurs
+    énoncés contiennent des indices repliables : sers-t'en d'abord. Les solutions contiennent
+    aussi les réponses aux <em>questions de compréhension</em>, qui sont souvent le vrai cœur de l'exercice.
+  </div>
+  <ul>
+    <li><a href="solutions/01-et-02.md">01 &amp; 02</a> — récupération</li>
+    <li><a href="solutions/03-04-05.md">03, 04 &amp; 05</a> — conflits &amp; réécriture</li>
+    <li><a href="solutions/06-07-08.md">06, 07 &amp; 08</a> — bisect, <code>--onto</code>, cherry-pick</li>
+    <li><a href="solutions/09-et-10.md">09 &amp; 10</a> — collaboration &amp; boss final</li>
+  </ul>
+
+  <div class="pager">
+    <a href="../index.html"><span class="dir">← Retour</span><span class="lbl">Sommaire des tutoriels</span></a>
+    <a class="next" href="01-commits-fantomes/ENONCE.html"><span class="dir">Commencer par →</span><span class="lbl">Défi 01 · Les commits fantômes</span></a>
+  </div>
+
+</div>
+</body>
+</html>

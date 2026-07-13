@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 09 · Le push qui écrase</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 09 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 09</span>
+    <h1>Le push qui écrase (ou pas)</h1>
+    <p class="lead">Avec un <strong>vrai dépôt distant</strong>. Détruis le travail d'un collègue,
+    répare-le, puis apprends à ne plus jamais le faire.</p>
+    <div class="meta">
+      <span class="stars">★★★★<span class="off">★</span></span>
+      <span>· 30 min ·</span>
+      <span>Compétence : <strong>--force-with-lease</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Ce défi contient un <strong>vrai remote</strong> : <code>remote.git</code> (dépôt bare, à côté
+  de <code>depot/</code>).</p>
+
+  <p>Hier, tu as poussé 3 commits « wip » sur <code>feature/cache</code>. Ce matin, tu as voulu faire
+  propre : <code>git reset --soft HEAD~3</code> puis un seul beau commit
+  <code>feat(cache): implemente le cache LRU</code>.</p>
+
+  <p><strong>Ce que tu ignores :</strong> pendant la nuit, ton collègue Alex a poussé un commit sur
+  cette même branche — <code>feat(cache): ajoute l'invalidation - travail d'Alex</code>.</p>
+
+  <p>Tu t'apprêtes à faire <code>git push --force</code>.</p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline                     <span class="c"># ton historique réécrit</span>
+<span class="p">$</span> <span class="k">git push</span> origin feature/cache         <span class="c"># ! [rejected]</span></code></pre>
+
+  <h2>Ta mission — en trois actes</h2>
+
+  <div class="mission">
+    <h3 style="margin-top:0">Acte 1 : constater le danger</h3>
+    <ol>
+      <li>Sans rien pousser, découvre le commit d'Alex. Combien de commits le remote a-t-il que tu n'as pas ?</li>
+      <li><strong>Fais l'expérience du désastre</strong> (c'est un bac à sable, profites-en) : note
+      d'abord le hash du sommet distant, puis lance <code>git push --force</code>. Constate que le
+      travail d'Alex a <strong>disparu</strong> du remote.</li>
+      <li>Restaure le remote dans son état d'avant. <em>Indice : le remote est un dépôt Git comme un
+      autre, et son reflog a été activé.</em></li>
+    </ol>
+
+    <h3>Acte 2 : la bonne réaction</h3>
+    <ol start="4">
+      <li>Recommence, mais utilise cette fois <code>--force-with-lease</code>. Que se passe-t-il ?
+      <strong>Pourquoi Git refuse-t-il</strong>, alors que <code>--force</code> acceptait ?</li>
+    </ol>
+
+    <h3>Acte 3 : la résolution propre</h3>
+    <ol start="5">
+      <li>Intègre le commit d'Alex dans ta branche <strong>sans perdre ton commit LRU</strong> et en
+      gardant un historique linéaire (pas de merge commit).</li>
+      <li>Pousse le résultat. <code>origin/feature/cache</code> doit contenir 4 commits : les 2 de
+      base, puis ton <code>feat(cache): implemente le cache LRU</code>, puis le commit d'Alex
+      <strong>par-dessus</strong> — avec <code>Alex Martin</code> toujours auteur.</li>
+    </ol>
+  </div>
+
+  <div class="danger">
+    <strong>Attention, piège.</strong> Le réflexe <code>git pull --rebase</code> <strong>détruit
+    silencieusement ton commit LRU</strong>. Essaie-le, constate-le, et explique pourquoi. (Puis
+    <code>git reset --hard</code> via le reflog, et trouve la bonne approche.)
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li>À la fin, <code>--force</code> ne doit <strong>jamais</strong> être la commande qui a servi
+    (sauf pour l'expérience pédagogique de l'acte 1).</li>
+    <li>Le travail d'Alex doit être présent, avec <strong>son nom d'auteur</strong> intact
+    (<code>Alex Martin</code>).</li>
+  </ul>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Techniquement, sur quoi <code>--force-with-lease</code> s'appuie-t-il pour savoir que le
+    remote a bougé ? (Regarde <code>git rev-parse origin/feature/cache</code> avant et après un <code>fetch</code>.)</li>
+    <li><strong>Piège célèbre :</strong> pourquoi un <code>git fetch</code> suivi de
+    <code>--force-with-lease</code> peut-il redevenir aussi dangereux que <code>--force</code> ?
+    Dans quel cas l'illusion de sécurité tombe-t-elle ?</li>
+    <li><strong>Pourquoi <code>git pull --rebase</code> fait-il disparaître ton commit LRU ?</strong>
+    Que fait Git quand il rejoue un commit dont le patch est <strong>déjà appliqué</strong> sur la nouvelle base ?</li>
+    <li>Le commit d'Alex, une fois intégré, a-t-il gardé son hash ? Son auteur ? Son <em>committer</em> ?
+    Pourquoi Git distingue-t-il ces deux identités ?</li>
+    <li>Tu as pu réparer le remote après le <code>--force</code>. Cela marcherait-il sur GitHub ?</li>
+  </ul>
+
+  <h2>Commandes utiles</h2>
+  <pre><code><span class="p">$</span> <span class="k">git</span> -C ../remote.git log --oneline feature/cache   <span class="c"># inspecter le remote</span>
+<span class="p">$</span> <span class="k">git</span> -C ../remote.git reflog feature/cache          <span class="c"># ses positions passées</span>
+<span class="p">$</span> <span class="k">git</span> -C ../remote.git update-ref refs/heads/feature/cache &lt;hash&gt;
+<span class="p">$</span> <span class="k">git fetch</span> origin
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all</code></pre>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git fetch</span> origin
+<span class="p">$</span> <span class="k">git log</span> --oneline origin/feature/cache | wc -l     <span class="c"># → 4</span>
+<span class="p">$</span> <span class="k">git log</span> --format=<span class="o">'%an | %s'</span> origin/feature/cache -2
+<span class="o">→ Alex Martin    | feat(cache): ajoute l'invalidation - travail d'Alex</span>
+<span class="o">→ Camille Dupont | feat(cache): implemente le cache LRU</span>
+<span class="p">$</span> <span class="k">git log</span> --format=%p origin/feature/cache | awk <span class="o">'NF&gt;1'</span> | wc -l   <span class="c"># → 0</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline origin/feature/cache | grep -c wip            <span class="c"># → 0</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 09</code></pre>
+
+  <div class="pager">
+    <a href="../08-hotfix-a-porter/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">08 · Le hotfix à rapatrier</span></a>
+    <a class="next" href="../10-le-grand-menage/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">10 · Le grand ménage</span></a>
+  </div>
+
+</div>
+</body>
+</html>

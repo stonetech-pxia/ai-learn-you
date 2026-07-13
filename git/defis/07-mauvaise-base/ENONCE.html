@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 07 · Greffée sur la mauvaise branche</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 07 / 10</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 07</span>
+    <h1>Greffée sur la mauvaise branche</h1>
+    <p class="lead">Ta feature part de <code>dev</code> au lieu de <code>main</code>. Le réflexe
+    naturel — <code>git rebase main</code> — donne un mauvais résultat, et le fait silencieusement.</p>
+    <div class="meta">
+      <span class="stars">★★★★<span class="off">★</span></span>
+      <span>· 25 min ·</span>
+      <span>Compétence : <strong>rebase --onto</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Tu as créé <code>feature/export-pdf</code> en partant de <code>dev</code>, par réflexe. Erreur :
+  <code>dev</code> est une branche expérimentale qui contient deux commits <strong>qui ne doivent
+  jamais partir en production</strong> :</p>
+  <ul>
+    <li><code>feat(dev): flag experimental instable</code> → <code>flags.py</code></li>
+    <li><code>feat(dev): dependance non mergeable</code> → <code>broken.py</code></li>
+  </ul>
+
+  <p>Ta feature, elle, est propre : trois commits qui n'ajoutent que <code>export.py</code>.</p>
+  <p>Pendant ce temps, <code>main</code> a avancé (<code>feat: refonte du coeur applicatif</code>).</p>
+
+  <div class="warn">
+    Si tu fais <code>git rebase main</code> depuis <code>feature/export-pdf</code>, tu
+    <strong>emportes aussi les deux commits de <code>dev</code></strong> — exactement ce qu'il ne
+    faut pas. Essaie, constate, puis annule.
+  </div>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all
+<span class="p">$</span> <span class="k">git switch</span> feature/export-pdf
+<span class="p">$</span> <span class="k">git log</span> --oneline main..HEAD     <span class="c"># 5 commits… alors que 3 seulement sont à toi</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <p>Faire en sorte que <code>feature/export-pdf</code> contienne <strong>exactement</strong> :</p>
+    <ul>
+      <li>les commits de <code>main</code> (dont la refonte du cœur applicatif),</li>
+      <li><strong>suivis de tes 3 commits d'export</strong>, et rien d'autre.</li>
+    </ul>
+    <p>Aucune trace de <code>flags.py</code> ni de <code>broken.py</code>, dans aucun commit de la branche.</p>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li><code>dev</code> doit rester intacte (elle sert à d'autres).</li>
+    <li><code>main</code> doit rester intacte.</li>
+    <li>Tes 3 commits d'export doivent garder leurs messages.</li>
+    <li>Une seule commande de rebase suffit. Trouve la bonne.</li>
+  </ul>
+
+  <h2>Indices</h2>
+
+  <details class="indice"><summary>Indice 1</summary>
+    <p>Un <code>git rebase &lt;base&gt;</code> rejoue « tout ce qui est dans ma branche mais pas dans
+    <code>&lt;base&gt;</code> ». Ici, ça inclut les commits hérités de <code>dev</code>. Il te faut un
+    moyen de dire à Git : « la vraie base de mon travail, ce n'est pas là où tu crois ».</p>
+  </details>
+
+  <details class="indice"><summary>Indice 2</summary>
+    <p><code>git rebase --onto &lt;nouvelle-base&gt; &lt;ancienne-base&gt; &lt;branche&gt;</code> se lit :
+    « prends les commits de <code>&lt;branche&gt;</code> qui viennent <strong>après</strong>
+    <code>&lt;ancienne-base&gt;</code>, et rejoue-les sur <code>&lt;nouvelle-base&gt;</code> ».</p>
+    <p>Quelle est l'« ancienne base » de ta feature ?</p>
+  </details>
+
+  <details class="indice"><summary>Indice 3</summary>
+    <p><code>git merge-base dev feature/export-pdf</code> te dit où ta feature a été greffée.</p>
+  </details>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Pourquoi <code>git rebase main</code> ne fait-il pas ce que tu veux ? Détaille les commits
+    qu'il choisirait de rejouer.</li>
+    <li>Dans <code>rebase --onto A B C</code>, à quoi servent précisément chacun des trois arguments ?</li>
+    <li>Après l'opération, <code>dev</code> contient-elle toujours tes commits d'export ?
+    (Réponds avant de vérifier, puis vérifie.)</li>
+    <li>Comment aurais-tu pu éviter le problème dès le départ ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git switch</span> feature/export-pdf
+<span class="p">$</span> <span class="k">git log</span> --oneline main..HEAD | wc -l    <span class="c"># → 3</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline main..HEAD            <span class="c"># les 3 commits export</span>
+<span class="p">$</span> <span class="k">test</span> ! -f flags.py &amp;&amp; <span class="k">test</span> ! -f broken.py &amp;&amp; <span class="k">echo</span> <span class="o">"branche propre"</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline dev | wc -l           <span class="c"># dev inchangée (4)</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 07</code></pre>
+
+  <div class="pager">
+    <a href="../06-chasse-au-bug/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">06 · La chasse au bug</span></a>
+    <a class="next" href="../08-hotfix-a-porter/ENONCE.html"><span class="dir">Suivant →</span><span class="lbl">08 · Le hotfix à rapatrier</span></a>
+  </div>
+
+</div>
+</body>
+</html>

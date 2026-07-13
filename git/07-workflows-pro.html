@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Workflows &amp; pratiques d'équipe — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 07 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 07</span>
+    <h1>Workflows &amp; pratiques d'équipe</h1>
+    <p class="lead">Les commandes ne suffisent pas : en entreprise, ce qui compte est la <em>convention</em>
+    partagée. Modèles de branches, pull requests, messages de commit normés, hooks d'automatisation et
+    hygiène du dépôt.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong>3 modèles de branches</strong> : <em>GitHub Flow</em> (main toujours déployable + branches
+      courtes en PR — le défaut raisonnable), <em>Trunk-Based</em> (intégration très fréquente dans main,
+      feature flags, grandes équipes à CI mûre), <em>Git Flow</em> (main + develop + feature/release/hotfix —
+      pour les logiciels versionnés multi-releases).</li>
+      <li><strong>Cycle PR</strong> : branche depuis main → commits → <code>push -u</code> → revue/CI →
+      fusion → suppression. 3 boutons d'intégration : <em>merge commit</em> (tout garder),
+      <em>squash &amp; merge</em> (1 commit propre, très répandu), <em>rebase &amp; merge</em> (linéaire).
+      Une PR : petite, une intention, le <em>pourquoi</em> en description.</li>
+      <li><strong>Conventional Commits</strong> : <code>type(portée): description</code> —
+      <code>feat</code> (MINEUR), <code>fix</code>/<code>perf</code> (CORRECTIF), <code>docs</code>,
+      <code>refactor</code>, <code>test</code>, <code>chore</code> ; <code>!</code> ou
+      <code>BREAKING CHANGE:</code> = MAJEUR.</li>
+      <li><strong>Bon message</strong> : sujet ≤ 50 caractères à l'impératif (« Si appliqué, ce commit va… »),
+      ligne vide, corps qui explique le <em>pourquoi</em>.</li>
+      <li><strong>Hooks</strong> : <code>pre-commit</code> (lint/tests/secrets), <code>commit-msg</code>
+      (format), <code>pre-push</code> (tests). Locaux et contournables (<code>--no-verify</code>) → toujours
+      doubler en CI. Partage via pre-commit/Husky/<code>core.hooksPath</code>.</li>
+      <li><strong>Hygiène</strong> : jamais de secrets/builds/<code>node_modules</code> versionnés.
+      Un secret commité = compromis : <strong>révoquer d'abord</strong>, nettoyer l'historique ensuite.
+      <code>git rm --cached</code> + <code>.gitignore</code> pour dé-suivre.</li>
+      <li><strong>Rituel avant PR</strong> : rebase sur main → <code>rebase -i</code> pour nettoyer →
+      messages conventionnels → <code>push --force-with-lease</code> → CI verte.</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#modeles">3 modèles de branches</a></li>
+      <li><a href="#pr">Le cycle Pull Request</a></li>
+      <li><a href="#commits">Commits conventionnels</a></li>
+      <li><a href="#messages">Écrire un bon message</a></li>
+      <li><a href="#hooks">Hooks</a></li>
+      <li><a href="#hygiene">gitignore &amp; hygiène</a></li>
+      <li><a href="#checklist">Checklist pro</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="modeles">Trois modèles de branches à connaître</h2>
+
+  <h3>1. GitHub Flow (simple, le plus répandu)</h3>
+  <p>Une seule branche durable : <code>main</code>, toujours déployable. Chaque travail se fait sur une
+  branche courte partant de <code>main</code>, ouverte en Pull Request, revue, puis fusionnée et déployée.</p>
+  <pre><code>main ─────●─────────────●───────────●──▶  (toujours déployable)
+           \           /  \         /
+            feature/x ●   feature/y ●</code></pre>
+  <ul>
+    <li>✅ Simple, rapide, idéal pour le déploiement continu et la plupart des équipes web.</li>
+    <li>❌ Peu adapté si tu dois maintenir plusieurs versions en production simultanément.</li>
+  </ul>
+
+  <h3>2. Trunk-Based Development (à l'échelle)</h3>
+  <p>Tout le monde intègre très fréquemment (plusieurs fois par jour) dans le tronc (<code>main</code>), via
+  des branches de très courte durée voire des commits directs derrière des <em>feature flags</em>. Favorisé
+  par les grandes équipes pratiquant l'intégration continue.</p>
+  <ul>
+    <li>✅ Minimise les divergences et les conflits massifs ; CI toujours verte.</li>
+    <li>❌ Exige une discipline forte, une CI solide et des feature flags pour cacher le code inachevé.</li>
+  </ul>
+
+  <h3>3. Git Flow (structuré, orienté releases)</h3>
+  <p>Modèle historique de Vincent Driessen. Deux branches durables (<code>main</code> = production,
+  <code>develop</code> = intégration) et trois types de branches temporaires :</p>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Branche</th><th>Part de</th><th>Fusionne dans</th><th>Rôle</th></tr></thead>
+    <tbody>
+      <tr><td><code>feature/*</code></td><td><code>develop</code></td><td><code>develop</code></td><td>Nouvelle fonctionnalité</td></tr>
+      <tr><td><code>release/*</code></td><td><code>develop</code></td><td><code>main</code> + <code>develop</code></td><td>Stabilisation avant sortie</td></tr>
+      <tr><td><code>hotfix/*</code></td><td><code>main</code></td><td><code>main</code> + <code>develop</code></td><td>Correctif urgent en prod</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>✅ Cadre clair pour des sorties versionnées, plusieurs versions maintenues.</li>
+    <li>❌ Lourd pour du déploiement continu ; beaucoup d'équipes web lui préfèrent GitHub Flow aujourd'hui.</li>
+  </ul>
+
+  <div class="tip">
+    <strong>Comment choisir ?</strong> App web déployée en continu → <em>GitHub Flow</em>. Très grande
+    équipe, CI mûre → <em>Trunk-Based</em>. Logiciel versionné, plusieurs releases supportées (SDK, app
+    mobile, on-premise) → <em>Git Flow</em>. En cas de doute, commence simple (GitHub Flow).
+  </div>
+
+  <h2 id="pr">Le cycle Pull Request / Merge Request</h2>
+  <p>La PR est l'unité de collaboration moderne : proposer un changement, le faire relire, discuter, puis
+  intégrer. Cycle type :</p>
+  <pre><code><span class="p">$</span> <span class="k">git switch</span> -c feature/panier main
+<span class="c"># … travail + commits …</span>
+<span class="p">$</span> <span class="k">git push</span> -u origin feature/panier
+<span class="c"># → ouvre la PR sur GitHub/GitLab vers main</span>
+<span class="c"># → revue, discussions, CI, corrections poussées sur la même branche</span>
+<span class="c"># → fusion (merge / squash / rebase) puis suppression de la branche</span></code></pre>
+
+  <p>Trois façons d'intégrer une PR — chaque plateforme les propose comme boutons :</p>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Option</th><th>Effet sur l'historique de main</th><th>Quand</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Merge commit</strong></td><td>Garde tous les commits + 1 commit de fusion</td><td>Préserver le détail du travail</td></tr>
+      <tr><td><strong>Squash &amp; merge</strong></td><td>Condense la PR en 1 seul commit</td><td>Historique de <code>main</code> propre (très répandu)</td></tr>
+      <tr><td><strong>Rebase &amp; merge</strong></td><td>Rejoue les commits, historique linéaire, sans merge commit</td><td>Linéarité stricte, commits atomiques soignés</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note">
+    <strong>Bonnes pratiques de PR.</strong> Petite (≤ ~400 lignes revues plus efficacement), une intention
+    par PR, un titre clair, une description du <em>pourquoi</em>, une branche à jour avec <code>main</code>
+    (rebase avant de demander la revue), et une CI verte.
+  </div>
+
+  <h2 id="commits">Commits conventionnels (Conventional Commits)</h2>
+  <p>Une convention de nommage des messages qui rend l'historique lisible <em>et</em> exploitable par des
+  outils (génération de changelog, versioning sémantique automatique).</p>
+  <pre><code>&lt;type&gt;(&lt;portée optionnelle&gt;): &lt;description courte&gt;
+
+[corps optionnel expliquant le pourquoi]
+
+[pied optionnel : BREAKING CHANGE, refs #123…]</code></pre>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Type</th><th>Usage</th><th>Impact SemVer</th></tr></thead>
+    <tbody>
+      <tr><td><code>feat</code></td><td>Nouvelle fonctionnalité</td><td>MINEUR</td></tr>
+      <tr><td><code>fix</code></td><td>Correction de bug</td><td>CORRECTIF</td></tr>
+      <tr><td><code>docs</code></td><td>Documentation seule</td><td>—</td></tr>
+      <tr><td><code>refactor</code></td><td>Refonte sans changement de comportement</td><td>—</td></tr>
+      <tr><td><code>test</code></td><td>Ajout/correction de tests</td><td>—</td></tr>
+      <tr><td><code>chore</code></td><td>Outillage, dépendances, config</td><td>—</td></tr>
+      <tr><td><code>perf</code></td><td>Amélioration de performance</td><td>CORRECTIF</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <pre><code>feat(auth): ajoute la connexion via Google
+
+Permet aux utilisateurs de s'authentifier avec OAuth Google.
+Réduit la friction à l'inscription.
+
+BREAKING CHANGE: la table `users` requiert désormais une colonne `provider`.
+Refs #142</code></pre>
+  <p>Un <code>feat!</code> ou un pied <code>BREAKING CHANGE:</code> signale un changement incompatible
+  (bump MAJEUR).</p>
+
+  <h2 id="messages">Anatomie d'un bon message de commit</h2>
+  <ol>
+    <li><strong>Ligne de sujet ≤ 50 caractères</strong>, à l'impératif présent : « Ajoute… », « Corrige… »
+    (pas « Ajouté » ni « Ajoute des trucs »).</li>
+    <li><strong>Ligne vide</strong> entre sujet et corps.</li>
+    <li><strong>Corps</strong> à ~72 colonnes qui explique le <em>pourquoi</em> et le contexte, pas le
+    <em>comment</em> (le diff montre déjà le comment).</li>
+  </ol>
+  <div class="tip">
+    <strong>Le test de la bonne ligne de sujet.</strong> Elle doit compléter la phrase : « Si appliqué, ce
+    commit va… <em>&lt;ton sujet&gt;</em> ». « Si appliqué, ce commit va <em>Corrige le calcul de TVA</em> » ✅.
+  </div>
+
+  <h2 id="hooks">Hooks : automatiser la qualité</h2>
+  <p>Les hooks sont des scripts que Git exécute automatiquement à certains moments. Ils vivent dans
+  <code>.git/hooks/</code> (locaux, non versionnés). Les plus utiles :</p>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Hook</th><th>Déclenché</th><th>Usage typique</th></tr></thead>
+    <tbody>
+      <tr><td><code>pre-commit</code></td><td>Avant la création du commit</td><td>Linter, formateur, tests rapides, secrets</td></tr>
+      <tr><td><code>commit-msg</code></td><td>À la saisie du message</td><td>Valider le format (Conventional Commits)</td></tr>
+      <tr><td><code>pre-push</code></td><td>Avant un push</td><td>Suite de tests, build</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Exemple minimal de <code>.git/hooks/pre-commit</code> (le rendre exécutable : <code>chmod +x</code>) :</p>
+  <pre><code><span class="c">#!/bin/sh</span>
+npm run lint || {
+  <span class="k">echo</span> <span class="o">"❌ Lint échoué — commit annulé"</span>
+  <span class="k">exit</span> 1        <span class="c"># un code ≠ 0 bloque le commit</span>
+}</code></pre>
+  <div class="note">
+    <strong>Hooks partagés en équipe.</strong> Comme <code>.git/hooks/</code> n'est pas versionné, on
+    utilise des outils qui installent les hooks depuis le dépôt : <strong>pre-commit</strong> (framework
+    Python, multi-langage), <strong>Husky</strong> (écosystème JS), ou <code>core.hooksPath</code> pointant
+    vers un dossier versionné. Ainsi toute l'équipe partage les mêmes garde-fous.
+  </div>
+  <div class="warn">
+    <strong>Les hooks locaux ne sont pas une sécurité.</strong> On peut les contourner
+    (<code>git commit --no-verify</code>). Les vérifications qui <em>doivent</em> passer (tests, lint,
+    scan de secrets) appartiennent aussi à la <strong>CI côté serveur</strong>, qui, elle, ne se contourne pas.
+  </div>
+
+  <h2 id="hygiene">.gitignore &amp; hygiène du dépôt</h2>
+  <p>Ne versionne jamais : secrets/identifiants, artefacts de build, dépendances installables
+  (<code>node_modules/</code>), fichiers d'IDE personnels, fichiers volumineux binaires.</p>
+  <pre><code><span class="c"># .gitignore</span>
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+.idea/
+.vscode/</code></pre>
+  <div class="danger">
+    <strong>Un secret commité est un secret compromis.</strong> Même supprimé au commit suivant, il reste
+    dans l'historique (et probablement déjà cloné/indexé ailleurs). Le bon réflexe : <strong>révoquer et
+    régénérer la clé immédiatement</strong>. Nettoyer l'historique (<code>git filter-repo</code>, BFG) est
+    secondaire et lourd. Mieux vaut prévenir avec un scan de secrets en pre-commit + CI.
+  </div>
+  <pre><code><span class="p">$</span> <span class="k">git rm</span> --cached .env       <span class="c"># dé-suit un fichier déjà commité (le garde sur disque)</span>
+<span class="p">$</span> <span class="k">echo</span> <span class="o">".env"</span> &gt;&gt; .gitignore
+<span class="p">$</span> <span class="k">git commit</span> -m <span class="o">"chore: ne plus suivre .env"</span></code></pre>
+
+  <h2 id="checklist">Checklist de l'ingénieur avant d'ouvrir une PR</h2>
+  <ul>
+    <li>☐ Branche à jour avec <code>main</code> (<code>git fetch</code> + rebase).</li>
+    <li>☐ Historique nettoyé (<code>rebase -i</code> : squash des « wip », messages clairs).</li>
+    <li>☐ Chaque commit compile et passe les tests (utile pour <code>bisect</code> plus tard).</li>
+    <li>☐ Messages en Conventional Commits.</li>
+    <li>☐ Pas de secret, pas d'artefact, pas de <code>console.log</code>/debug oublié.</li>
+    <li>☐ PR petite, ciblée, avec une description du <em>pourquoi</em>.</li>
+    <li>☐ CI verte.</li>
+  </ul>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 1</span><span class="ex-title">Simuler un GitHub Flow complet</span><span class="badge facile">Facile</span></div>
+      <p>Depuis <code>main</code>, crée <code>feature/panier</code>, fais 2 commits, pousse-la (remote bare
+      local), puis intègre-la dans <code>main</code> en simulant un « squash &amp; merge » (un seul commit),
+      et supprime la branche.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git switch</span> -c feature/panier main
+<span class="c"># 2 commits…</span>
+<span class="p">$</span> <span class="k">git push</span> -u origin feature/panier
+<span class="p">$</span> <span class="k">git switch</span> main
+<span class="p">$</span> <span class="k">git merge</span> --squash feature/panier
+<span class="p">$</span> <span class="k">git commit</span> -m <span class="o">"feat(panier): ajoute le panier d'achat"</span>
+<span class="p">$</span> <span class="k">git branch</span> -d feature/panier
+<span class="p">$</span> <span class="k">git push</span> origin --delete feature/panier</code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 2</span><span class="ex-title">Rédiger des messages conventionnels</span><span class="badge facile">Facile</span></div>
+      <p>Écris le message de commit conventionnel pour chacune de ces situations :
+      (a) ajout d'une page de contact, (b) correction d'un calcul de TVA erroné,
+      (c) mise à jour d'une dépendance de sécurité, (d) changement d'API qui casse la compatibilité.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>(a) feat(contact): ajoute la page de contact
+(b) fix(facturation): corrige le calcul de la TVA
+(c) chore(deps): met à jour lodash pour la faille CVE-2024-xxxx
+(d) feat(api)!: renomme le champ `userId` en `accountId`
+
+    BREAKING CHANGE: les clients doivent utiliser `accountId`.</code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 3</span><span class="ex-title">Un hook pre-commit qui bloque</span><span class="badge moyen">Moyen</span></div>
+      <p>Écris un hook <code>pre-commit</code> qui refuse tout commit dont un fichier stagé contient le mot
+      <code>TODO_URGENT</code>. Teste qu'il bloque bien, puis qu'un commit sans ce mot passe.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Dans <code>.git/hooks/pre-commit</code> (puis <code>chmod +x .git/hooks/pre-commit</code>) :</p>
+        <pre><code><span class="c">#!/bin/sh</span>
+<span class="k">if</span> git diff --cached | grep -q <span class="o">"TODO_URGENT"</span>; <span class="k">then</span>
+  <span class="k">echo</span> <span class="o">"❌ TODO_URGENT présent — commit refusé"</span>
+  <span class="k">exit</span> 1
+<span class="k">fi</span></code></pre>
+        <p><code>git diff --cached</code> inspecte ce qui est stagé. Un <code>exit 1</code> annule le commit.
+        Contournable par <code>--no-verify</code> — d'où l'importance de doubler côté CI.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 4</span><span class="ex-title">Dé-suivre un secret commité par erreur</span><span class="badge moyen">Moyen</span></div>
+      <p>Committe un fichier <code>.env</code> « par erreur ». Fais en sorte qu'il ne soit plus suivi ni
+      versionné à l'avenir, tout en le gardant sur ton disque. Explique pourquoi ça ne suffit pas si le
+      secret était réel.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git rm</span> --cached .env
+<span class="p">$</span> <span class="k">echo</span> <span class="o">".env"</span> &gt;&gt; .gitignore
+<span class="p">$</span> <span class="k">git commit</span> -m <span class="o">"chore: retire .env du suivi"</span></code></pre>
+        <p>⚠️ Le secret reste dans l'<em>historique</em> (commits précédents). Pour un vrai secret : le
+        <strong>révoquer/régénérer</strong> immédiatement, puis éventuellement purger l'historique avec
+        <code>git filter-repo</code>. Dé-suivre ne « désincompromet » pas une clé.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 5</span><span class="ex-title">Préparer une branche pour la revue</span><span class="badge avance">Avancé</span></div>
+      <p>Ta branche <code>feature</code> a 6 commits en désordre (« wip », typos, un vrai travail), et
+      <code>main</code> a avancé entre-temps. Prépare-la « prête pour PR » : à jour sur <code>main</code>,
+      historique condensé en 2-3 commits logiques avec messages conventionnels.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git fetch</span> origin
+<span class="p">$</span> <span class="k">git switch</span> feature
+<span class="p">$</span> <span class="k">git rebase</span> origin/main       <span class="c"># 1. remettre à jour sur main</span>
+<span class="p">$</span> <span class="k">git rebase</span> -i origin/main    <span class="c"># 2. squash/fixup/reword des 6 commits</span>
+<span class="c"># réorganise en 2-3 commits "feat:"/"fix:" clairs</span>
+<span class="p">$</span> <span class="k">git push</span> --force-with-lease   <span class="c"># 3. republier proprement</span></code></pre>
+        <p>Ce combo — rebase sur main, nettoyage interactif, push poli — est le rituel quotidien avant
+        d'ouvrir ou de mettre à jour une PR. Il mobilise les thèmes 03, 04 et 07 d'un coup.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="06-outils-avances.html"><span class="dir">← Précédent</span><span class="lbl">06 · Outils avancés</span></a>
+    <a class="next" href="index.html"><span class="dir">Fin du parcours ✓</span><span class="lbl">Retour au sommaire</span></a>
+  </div>
+
+</div>
+</body>
+</html>

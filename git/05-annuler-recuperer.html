@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Annuler &amp; récupérer — Git Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 05 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 05</span>
+    <h1>Annuler &amp; récupérer</h1>
+    <p class="lead">La compétence qui fait la différence entre un développeur stressé et serein : savoir
+    défaire n'importe quoi. reset, revert, restore, clean — et le reflog, le filet qui rattrape presque
+    tout.</p>
+  </header>
+
+  <details class="recap">
+    <summary>⚡ Révision express — l'essentiel du thème</summary>
+    <ul>
+      <li><strong><code>restore</code></strong> : <code>git restore fichier</code> jette les modifs non stagées
+      (irréversible !) ; <code>--staged</code> désindexe en gardant les modifs ;
+      <code>--source=HEAD~2</code> restaure la version d'un commit précis.</li>
+      <li><strong><code>reset</code> à 3 vitesses</strong> (déplace la branche) : <code>--soft</code> = HEAD seul
+      (tout reste stagé), <code>--mixed</code> (défaut) = HEAD + index (modifs en working dir),
+      <code>--hard</code> = tout effacer. Classique : <code>reset --soft HEAD~3</code> + un commit propre.</li>
+      <li><strong><code>revert</code></strong> : crée un <em>nouveau</em> commit inverse — la seule option
+      propre pour annuler un commit <strong>déjà poussé/partagé</strong>. Dichotomie : reset = réécrire
+      (privé), revert = compenser (public).</li>
+      <li><strong><code>clean</code></strong> : supprime les fichiers non suivis. Toujours <code>-n</code>
+      (dry-run) avant <code>-f</code> ; <code>-fd</code> inclut les dossiers, <code>-fdx</code> même les ignorés.</li>
+      <li><strong><code>reflog</code> = le filet anti-panique</strong> : journal local de toutes les positions
+      de HEAD. Commit « perdu » après reset/rebase → <code>git reflog</code> puis
+      <code>git reset --hard HEAD@{n}</code> ou <code>git switch -c recup &lt;hash&gt;</code>.</li>
+      <li><strong>Limite du filet</strong> : le reflog rattrape les commits, pas les modifs jamais commitées
+      détruites par <code>reset --hard</code>/<code>restore</code>/<code>clean</code>.
+      Morale : committe tôt, committe souvent.</li>
+    </ul>
+  </details>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#carte">Quelle commande pour quoi ?</a></li>
+      <li><a href="#restore">restore : annuler des modifs</a></li>
+      <li><a href="#reset">reset : 3 modes</a></li>
+      <li><a href="#revert">revert : annuler proprement</a></li>
+      <li><a href="#clean">clean : purger le non-suivi</a></li>
+      <li><a href="#reflog">reflog : le filet de sécurité</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="carte">Carte de décision : « je veux annuler… »</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Situation</th><th>Commande</th></tr></thead>
+    <tbody>
+      <tr><td>Modifs non stagées d'un fichier</td><td><code>git restore &lt;fichier&gt;</code></td></tr>
+      <tr><td>Fichier stagé à retirer de l'index (garder les modifs)</td><td><code>git restore --staged &lt;fichier&gt;</code></td></tr>
+      <tr><td>Dernier commit local pas encore poussé (garder les modifs)</td><td><code>git reset --soft HEAD~</code></td></tr>
+      <tr><td>Dernier commit local, tout jeter</td><td><code>git reset --hard HEAD~</code></td></tr>
+      <tr><td>Corriger le message/contenu du dernier commit</td><td><code>git commit --amend</code></td></tr>
+      <tr><td>Annuler un commit <em>déjà poussé/partagé</em></td><td><code>git revert &lt;hash&gt;</code></td></tr>
+      <tr><td>Supprimer des fichiers non suivis</td><td><code>git clean -fd</code></td></tr>
+      <tr><td>« J'ai tout cassé, reviens en arrière »</td><td><code>git reflog</code> + <code>git reset --hard HEAD@{n}</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="restore">restore : annuler des modifications de fichiers</h2>
+  <pre><code><span class="p">$</span> <span class="k">git restore</span> fichier.txt            <span class="c"># jette les modifs non stagées (⚠ irréversible)</span>
+<span class="p">$</span> <span class="k">git restore</span> --staged fichier.txt   <span class="c"># retire de l'index, garde les modifs sur le disque</span>
+<span class="p">$</span> <span class="k">git restore</span> --source=HEAD~2 f.txt   <span class="c"># restaure la version d'un commit précis</span>
+<span class="p">$</span> <span class="k">git restore</span> .                       <span class="c"># tout le répertoire</span></code></pre>
+  <div class="danger">
+    <strong>Attention.</strong> <code>git restore fichier</code> écrase tes modifications non commitées :
+    elles n'ont jamais été enregistrées par Git, donc <strong>rien</strong> ne peut les récupérer. Vérifie
+    <code>git status</code> / <code>git diff</code> avant.
+  </div>
+
+  <h2 id="reset">reset : l'outil à trois vitesses</h2>
+  <p><code>git reset</code> déplace le pointeur de branche (donc HEAD) vers un autre commit. Ce qui change,
+  c'est ce qu'il fait de l'<strong>index</strong> et du <strong>répertoire de travail</strong> :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Mode</th><th>Déplace HEAD</th><th>Réinitialise l'index</th><th>Réinitialise le working dir</th><th>Usage</th></tr></thead>
+    <tbody>
+      <tr><td><code>--soft</code></td><td>✅</td><td>❌</td><td>❌</td><td>Défaire des commits, garder tout prêt à recommitter</td></tr>
+      <tr><td><code>--mixed</code> (défaut)</td><td>✅</td><td>✅</td><td>❌</td><td>Défaire des commits + désindexer, garder les fichiers</td></tr>
+      <tr><td><code>--hard</code></td><td>✅</td><td>✅</td><td>✅</td><td>Tout effacer jusqu'au commit visé (destructif)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre><code><span class="c"># Cas classique : "j'ai fait 3 commits, je veux les refondre en un seul"</span>
+<span class="p">$</span> <span class="k">git reset</span> --soft HEAD~3     <span class="c"># HEAD recule de 3, tout le travail reste dans l'index</span>
+<span class="p">$</span> <span class="k">git commit</span> -m <span class="o">"Un seul commit propre"</span>
+
+<span class="c"># Cas : "annule mon dernier commit mais laisse-moi retravailler les fichiers"</span>
+<span class="p">$</span> <span class="k">git reset</span> HEAD~            <span class="c"># --mixed : commit défait, modifs en working dir non stagées</span>
+
+<span class="c"># Cas : "efface tout, reviens exactement au dernier commit poussé"</span>
+<span class="p">$</span> <span class="k">git reset</span> --hard origin/main</code></pre>
+
+  <div class="warn">
+    <strong><code>reset --hard</code> jette les modifications non commitées</strong> du working dir sans
+    confirmation. Les commits « perdus » restent, eux, récupérables via le reflog — mais pas les
+    modifications jamais commitées. En cas de doute, <code>git stash</code> d'abord (thème 06).
+  </div>
+
+  <h2 id="revert">revert : annuler <em>sans</em> réécrire l'histoire</h2>
+  <p><code>reset</code> réécrit l'historique — interdit sur une branche partagée. Pour annuler un commit
+  <strong>déjà poussé</strong>, utilise <code>git revert</code> : il crée un <strong>nouveau</strong> commit
+  qui applique l'inverse du commit ciblé. L'historique est préservé, rien n'est réécrit, le push passe sans
+  forcer.</p>
+  <pre><code><span class="p">$</span> <span class="k">git revert</span> a1b2c3            <span class="c"># crée un commit "Revert ..." annulant a1b2c3</span>
+<span class="p">$</span> <span class="k">git revert</span> HEAD              <span class="c"># annule le dernier commit</span>
+<span class="p">$</span> <span class="k">git revert</span> --no-commit A^..C  <span class="c"># annule une plage, en un seul commit à finaliser</span></code></pre>
+  <div class="tip">
+    <strong>La bonne dichotomie.</strong> <code>reset</code> = réécrire (branches privées, avant partage).
+    <code>revert</code> = compenser sans réécrire (branches publiques, après partage). Sur <code>main</code>,
+    c'est presque toujours <code>revert</code>.
+  </div>
+
+  <h2 id="clean">clean : supprimer les fichiers non suivis</h2>
+  <p><code>reset</code> et <code>restore</code> ne touchent qu'aux fichiers <em>suivis</em>. Pour se
+  débarrasser des fichiers non suivis (artefacts de build, fichiers générés), il y a <code>clean</code>.</p>
+  <pre><code><span class="p">$</span> <span class="k">git clean</span> -n              <span class="c"># DRY RUN : montre ce qui serait supprimé (à faire d'abord !)</span>
+<span class="p">$</span> <span class="k">git clean</span> -f              <span class="c"># supprime les fichiers non suivis</span>
+<span class="p">$</span> <span class="k">git clean</span> -fd             <span class="c"># + les répertoires non suivis</span>
+<span class="p">$</span> <span class="k">git clean</span> -fdx            <span class="c"># + ceux ignorés par .gitignore (⚠ très agressif)</span></code></pre>
+  <div class="danger">
+    <strong>Toujours <code>git clean -n</code> avant <code>-f</code>.</strong> Le mode dry-run liste les
+    victimes sans rien supprimer. Les fichiers effacés par <code>clean</code> n'ont jamais été suivis :
+    Git ne peut pas les récupérer.
+  </div>
+
+  <h2 id="reflog">reflog : presque rien n'est jamais perdu</h2>
+  <p>Le <strong>reflog</strong> est un journal local de tous les endroits où <code>HEAD</code> (et chaque
+  branche) est passé : commits, resets, rebases, checkouts, merges… Même un commit « perdu » après un
+  <code>reset --hard</code> ou un rebase raté y figure, tant que le ramasse-miettes ne l'a pas purgé
+  (plusieurs semaines par défaut).</p>
+
+  <pre><code><span class="p">$</span> <span class="k">git reflog</span>
+<span class="h">e5f6a7b</span> HEAD@{0}: reset: moving to HEAD~3
+<span class="h">a1b2c3d</span> HEAD@{1}: commit: Fonctionnalité importante   <span class="c">← le commit "perdu" !</span>
+<span class="h">9f8e7d6</span> HEAD@{2}: commit: Étape intermédiaire
+...
+
+<span class="c"># Récupérer l'état a1b2c3d :</span>
+<span class="p">$</span> <span class="k">git reset</span> --hard HEAD@{1}      <span class="c"># ramène la branche à cet état</span>
+<span class="c"># ou, sans bouger la branche courante :</span>
+<span class="p">$</span> <span class="k">git switch</span> -c recup a1b2c3d    <span class="c"># crée une branche à partir du commit retrouvé</span></code></pre>
+
+  <div class="tip">
+    <strong>Le réflexe anti-panique.</strong> Tu as l'impression d'avoir perdu du travail après un reset,
+    rebase ou une suppression de branche ? <strong>Ne touche à rien</strong> et lance <code>git reflog</code>.
+    Le commit y est presque toujours ; il suffit de créer une branche dessus. C'est ce qui rend Git
+    « sûr » : tant que tu as <em>commité</em>, tu peux revenir.
+  </div>
+
+  <div class="note">
+    <strong>La limite du filet.</strong> Le reflog rattrape les <em>commits</em> orphelins. Il ne peut
+    rien pour des modifications <strong>jamais commitées</strong> détruites par <code>reset --hard</code>,
+    <code>restore</code> ou <code>clean</code>. Morale : committe tôt, committe souvent — même du travail
+    en cours (quitte à le squasher plus tard, thème 03).
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 1</span><span class="ex-title">Désindexer sans perdre</span><span class="badge facile">Facile</span></div>
+      <p>Modifie deux fichiers, stage-en un avec <code>git add</code>. Retire-le de l'index <strong>sans</strong>
+      perdre ta modification, puis vérifie l'état avec <code>git status</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git restore</span> --staged fichier1.txt
+<span class="p">$</span> <span class="k">git status</span>     <span class="c"># fichier1 repasse en "not staged", modif intacte</span></code></pre>
+        <p>Équivalent historique : <code>git reset HEAD fichier1.txt</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 2</span><span class="ex-title">Fondre 3 commits en 1 avec reset --soft</span><span class="badge moyen">Moyen</span></div>
+      <p>Fais 3 commits successifs. Sans <code>rebase -i</code>, refonds-les en un seul commit propre en
+      utilisant <code>reset --soft</code>. Vérifie que le contenu final est identique et qu'il ne reste
+      qu'un commit au-dessus du point de départ.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git reset</span> --soft HEAD~3     <span class="c"># les 3 commits sont défaits, tout reste stagé</span>
+<span class="p">$</span> <span class="k">git commit</span> -m <span class="o">"Fonctionnalité complète"</span>
+<span class="p">$</span> <span class="k">git log</span> --oneline</code></pre>
+        <p><code>--soft</code> ne touche ni l'index ni les fichiers : le cumul des 3 commits est déjà prêt
+        à être recommité en bloc.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 3</span><span class="ex-title">reset vs revert</span><span class="badge moyen">Moyen</span></div>
+      <p>Fais un commit fautif et pousse-le vers un remote (local bare, cf. thème 04). Explique pourquoi
+      <code>reset --hard</code> serait un mauvais choix ici, puis annule-le proprement et republie
+      <strong>sans</strong> <code>--force</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git revert</span> HEAD        <span class="c"># crée un commit qui annule le fautif</span>
+<span class="p">$</span> <span class="k">git push</span>               <span class="c"># fast-forward normal, aucun --force</span></code></pre>
+        <p><code>reset --hard</code> réécrirait l'historique déjà partagé → push refusé ou écrasement du
+        travail des autres. <code>revert</code> ajoute un commit compensatoire : l'historique reste
+        cohérent pour toute l'équipe.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 4</span><span class="ex-title">clean en sécurité</span><span class="badge facile">Facile</span></div>
+      <p>Crée quelques fichiers non suivis et un dossier <code>tmp/</code>. Prévisualise ce qu'un clean
+      supprimerait <strong>avant</strong> de l'exécuter, puis supprime effectivement fichiers et dossiers
+      non suivis.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git clean</span> -nd        <span class="c"># dry-run : liste sans supprimer</span>
+<span class="p">$</span> <span class="k">git clean</span> -fd        <span class="c"># supprime fichiers + dossiers non suivis</span></code></pre>
+        <p>Le <code>-n</code> systématique t'évite d'effacer un fichier important non encore ajouté.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 5</span><span class="ex-title">Ressusciter un commit perdu</span><span class="badge avance">Avancé</span></div>
+      <p>Fais un commit « précieux », note son message. Fais <code>git reset --hard HEAD~</code> pour le
+      « perdre ». Confirme qu'il a disparu de <code>git log</code>, puis récupère-le via le reflog en
+      créant une branche dessus.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git reset</span> --hard HEAD~     <span class="c"># le commit disparaît de git log</span>
+<span class="p">$</span> <span class="k">git reflog</span>                 <span class="c"># retrouve la ligne "commit: précieux"</span>
+<span class="p">$</span> <span class="k">git switch</span> -c recup HEAD@{1}   <span class="c"># ou le hash affiché</span></code></pre>
+        <p>Le commit était orphelin (dans aucune branche) mais toujours dans la base d'objets. Le reflog en
+        gardait l'adresse. Filet de sécurité en action.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head"><span class="ex-num">EX 6</span><span class="ex-title">Restaurer une seule version ancienne d'un fichier</span><span class="badge avance">Avancé</span></div>
+      <p>Un fichier a été modifié sur plusieurs commits. Restaure la version qu'il avait il y a 3 commits,
+      <strong>sans</strong> toucher au reste du projet ni annuler les autres commits.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">git restore</span> --source=HEAD~3 chemin/fichier.txt
+<span class="p">$</span> <span class="k">git diff</span>                  <span class="c"># vérifie le changement</span>
+<span class="p">$</span> <span class="k">git add</span> chemin/fichier.txt &amp;&amp; <span class="k">git commit</span> -m <span class="o">"Restaure version fichier.txt"</span></code></pre>
+        <p><code>--source</code> pioche le contenu d'un commit précis pour un fichier donné, sans déplacer
+        HEAD ni affecter les autres fichiers.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="04-depots-distants.html"><span class="dir">← Précédent</span><span class="lbl">04 · Dépôts distants</span></a>
+    <a class="next" href="06-outils-avances.html"><span class="dir">Suivant →</span><span class="lbl">06 · Outils avancés</span></a>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défi 10 · Le grand ménage</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="../index.html">← Défis</a>
+  <span class="crumb">Défi 10 / 10 · Boss final</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Défi 10 · Boss final</span>
+    <h1>Le grand ménage</h1>
+    <p class="lead">Cinq compétences en une : rebase interactif, conflits en série, purge d'un fichier,
+    commits conventionnels, push forcé en sécurité. La simulation fidèle d'un « prépare ta PR ».</p>
+    <div class="meta">
+      <span class="stars">★★★★★</span>
+      <span>· 45–60 min ·</span>
+      <span>Compétence : <strong>tout combiné</strong></span>
+    </div>
+  </header>
+
+  <h2>Contexte</h2>
+  <p>Tu as une branche <code>feature/oauth</code> avec 6 commits, poussée sur <code>origin</code>.
+  Pendant que tu travaillais, <code>main</code> a avancé de 2 commits — <strong>sur les mêmes lignes
+  que toi</strong>.</p>
+
+  <p>Ton historique de branche (du plus récent au plus ancien) :</p>
+  <pre><code>typo
+github aussi
+conf
+oauth marche enfin
+debug
+wip oauth</code></pre>
+
+  <p>Il contient un fichier <code>debug_oauth.py</code> qui <strong>affiche un token en clair</strong>.</p>
+
+  <p>Pendant ce temps, <code>main</code> a reçu :</p>
+  <ul>
+    <li><code>feat: passage en version 2.0 avec rate limiting</code> → réécrit <code>settings.py</code></li>
+    <li><code>fix(securite): valide les champs de connexion</code> → réécrit <code>login()</code> dans <code>auth.py</code></li>
+  </ul>
+
+  <p>Tes commits touchent <strong>ces deux mêmes fichiers</strong>. Le rebase va conflicter. Plusieurs fois.</p>
+
+  <h2>État actuel</h2>
+  <pre><code><span class="p">$</span> <span class="k">cd</span> depot
+<span class="p">$</span> <span class="k">git log</span> --oneline --graph --all
+<span class="p">$</span> <span class="k">git log</span> --oneline main..feature/oauth    <span class="c"># 6 commits chaotiques</span></code></pre>
+
+  <h2>Ta mission</h2>
+  <div class="mission">
+    <p>Livrer une branche <code>feature/oauth</code> <strong>prête pour la revue</strong>,
+    satisfaisant tout ceci :</p>
+    <ol>
+      <li><strong>À jour sur <code>main</code></strong> : rebasée sur <code>origin/main</code>,
+      historique linéaire, aucun merge commit.</li>
+      <li><strong>Trois commits exactement</strong>, en commits conventionnels :
+        <ul>
+          <li><code>feat(oauth): ajoute la connexion Google</code></li>
+          <li><code>feat(oauth): ajoute la connexion GitHub</code></li>
+          <li><code>chore(config): ajoute OAUTH_CLIENT_ID</code></li>
+        </ul>
+      </li>
+      <li><strong><code>debug_oauth.py</code> n'existe dans aucun commit</strong> de la branche.</li>
+      <li><strong><code>settings.py</code> final</strong> doit contenir <em>à la fois</em> les apports
+      de <code>main</code> (<code>VERSION = "2.0"</code>, <code>DEBUG = False</code>,
+      <code>RATE_LIMIT = 100</code>) <strong>et</strong> ton <code>OAUTH_CLIENT_ID = "1234"</code>.
+      Attention : ton commit <code>conf</code> remettait <code>DEBUG = True</code> et
+      <code>VERSION = "1.0"</code> — c'est une régression, elle ne doit <strong>pas</strong> survivre.</li>
+      <li><strong><code>auth.py</code> final</strong> doit contenir la validation des champs venue de
+      <code>main</code> (<code>raise ValueError("champs requis")</code>) <strong>et</strong> tes deux
+      fonctions <code>oauth_google()</code> / <code>oauth_github()</code>.</li>
+      <li><strong>Poussée</strong> sur <code>origin/feature/oauth</code>, sans avoir écrasé quoi que
+      ce soit d'autre.</li>
+    </ol>
+  </div>
+
+  <h2>Contraintes</h2>
+  <ul>
+    <li><code>main</code> reste intacte.</li>
+    <li>Pas de <code>git merge</code>.</li>
+    <li>Le push final ne doit pas utiliser <code>--force</code> nu.</li>
+    <li>Chacun des 3 commits finaux doit laisser le dépôt dans un état cohérent (un <code>bisect</code>
+    futur doit pouvoir tourner dessus).</li>
+  </ul>
+
+  <h2>Stratégie</h2>
+
+  <details class="indice"><summary>Plan de bataille (à ouvrir si tu ne sais pas par où commencer)</summary>
+    <p>Deux écoles :</p>
+    <p><strong>A. Nettoyer puis rebaser.</strong> D'abord <code>git rebase -i main</code> pour
+    condenser/dropper (tu conflictes moins, car tu restes sur ton ancienne base), <em>puis</em>
+    <code>git rebase origin/main</code> pour affronter les conflits une seule fois, sur 3 commits
+    propres au lieu de 6.</p>
+    <p><strong>B. Rebaser puis nettoyer.</strong> L'inverse. Tu affrontes les conflits 6 fois. Déconseillé.</p>
+    <p>L'école A illustre une leçon réelle : <strong>moins de commits = moins de conflits à résoudre</strong>.
+    Fais-la. Puis, si tu es courageux, refais le défi en école B pour sentir la différence.</p>
+    <p>Pense aussi à <code>git config rerere.enabled true</code> <strong>avant</strong> de commencer :
+    si tu te rates et recommences, Git rejouera tes résolutions de conflits automatiquement.</p>
+  </details>
+
+  <h2>Questions de compréhension</h2>
+  <ul>
+    <li>Pourquoi l'ordre « nettoyer d'abord, rebaser ensuite » réduit-il le nombre de conflits ?</li>
+    <li>Pendant le rebase, quand Git te dit <code>CONFLICT</code> sur <code>settings.py</code> : à ce
+    moment précis, que désigne <code>--ours</code> ? Et <code>--theirs</code> ? (C'est l'inverse d'un
+    merge — vérifie-le expérimentalement avec <code>git checkout --ours settings.py &amp;&amp; cat settings.py</code>.)</li>
+    <li>Le point 4 demande de faire disparaître une régression (<code>DEBUG = True</code>) qui existait
+    dans un de tes commits. Quelles sont les deux façons d'y arriver pendant un rebase interactif ?</li>
+    <li>Après tout ça, <code>git push</code> refuse. Pourquoi ? Et pourquoi <code>--force-with-lease</code>
+    accepte-t-il, alors qu'au défi 09 il refusait ?</li>
+    <li>À quoi sert <code>rerere</code> exactement, et où stocke-t-il ce qu'il apprend ?</li>
+  </ul>
+
+  <h2>Vérification</h2>
+  <div class="verif">
+    <pre><code><span class="p">$</span> <span class="k">git switch</span> feature/oauth
+<span class="p">$</span> <span class="k">git log</span> --oneline main..HEAD | wc -l          <span class="c"># → 3</span>
+<span class="p">$</span> <span class="k">git log</span> --format=%s main..HEAD                <span class="c"># les 3 messages conventionnels</span>
+<span class="p">$</span> <span class="k">git merge-base</span> --is-ancestor origin/main HEAD &amp;&amp; <span class="k">echo</span> <span class="o">"à jour sur main"</span>
+<span class="p">$</span> <span class="k">git log</span> --all --oneline -- debug_oauth.py | wc -l   <span class="c"># → 0</span>
+<span class="p">$</span> <span class="k">grep</span> -q <span class="o">'VERSION = "2.0"'</span> settings.py &amp;&amp; <span class="k">grep</span> -q <span class="o">'DEBUG = False'</span> settings.py \
+    &amp;&amp; <span class="k">grep</span> -q <span class="o">'RATE_LIMIT = 100'</span> settings.py &amp;&amp; <span class="k">grep</span> -q <span class="o">'OAUTH_CLIENT_ID'</span> settings.py
+<span class="p">$</span> <span class="k">grep</span> -q <span class="o">'champs requis'</span> auth.py &amp;&amp; <span class="k">grep</span> -q oauth_google auth.py \
+    &amp;&amp; <span class="k">grep</span> -q oauth_github auth.py
+<span class="p">$</span> <span class="k">git fetch</span> origin &amp;&amp; <span class="k">git diff</span> --quiet HEAD origin/feature/oauth &amp;&amp; <span class="k">echo</span> <span class="o">"poussé"</span></code></pre>
+  </div>
+
+  <h2>Réinitialiser ce défi</h2>
+  <pre><code><span class="p">$</span> <span class="k">bash</span> ../generer.sh 10</code></pre>
+
+  <div class="tip">
+    <strong>Tu as terminé les 10 défis.</strong> Si celui-ci t'a paru gérable, tu as le niveau Git
+    attendu d'un développeur senior en équipe. Refais-le en « école B » pour mesurer ce que coûte
+    un mauvais ordre d'opérations.
+  </div>
+
+  <div class="pager">
+    <a href="../09-push-divergent/ENONCE.html"><span class="dir">← Précédent</span><span class="lbl">09 · Le push qui écrase</span></a>
+    <a class="next" href="../index.html"><span class="dir">Fin du parcours ✓</span><span class="lbl">Retour au sommaire des défis</span></a>
+  </div>
+
+</div>
+</body>
+</html>
