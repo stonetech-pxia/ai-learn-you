@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Tutoriels pratiques pour approfondir .NET, Java, Git et Symfony.">
+  <title>AI Learn You — Tutoriels de développement</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08111f;
+      --panel: rgba(16, 29, 49, .78);
+      --text: #edf4ff;
+      --muted: #9db0ca;
+      --line: rgba(157, 176, 202, .17);
+      --accent: #69e3c4;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 8%, rgba(46, 106, 166, .28), transparent 32rem),
+        radial-gradient(circle at 88% 2%, rgba(35, 178, 142, .18), transparent 28rem),
+        var(--bg);
+    }
+
+    a { color: inherit; }
+
+    .shell {
+      width: min(1120px, calc(100% - 2rem));
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.4rem 0;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+
+    .brand {
+      color: var(--text);
+      font-weight: 800;
+      letter-spacing: .04em;
+      text-decoration: none;
+    }
+
+    .brand span { color: var(--accent); }
+
+    .hero { padding: clamp(4rem, 10vw, 8rem) 0 4rem; }
+
+    .eyebrow {
+      margin: 0 0 1rem;
+      color: var(--accent);
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 830px;
+      margin: 0;
+      font-size: clamp(2.8rem, 7vw, 5.8rem);
+      line-height: .98;
+      letter-spacing: -.055em;
+    }
+
+    .intro {
+      max-width: 660px;
+      margin: 1.8rem 0 0;
+      color: var(--muted);
+      font-size: clamp(1.05rem, 2vw, 1.28rem);
+      line-height: 1.7;
+    }
+
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .7rem;
+      margin-top: 2rem;
+    }
+
+    .stat {
+      padding: .55rem .85rem;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      background: rgba(255,255,255,.025);
+      font-size: .86rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      padding-bottom: 5rem;
+    }
+
+    .card {
+      --course: var(--accent);
+      position: relative;
+      overflow: hidden;
+      min-height: 310px;
+      padding: clamp(1.5rem, 4vw, 2.2rem);
+      border: 1px solid var(--line);
+      border-radius: 1.4rem;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--course) 9%, var(--panel)), var(--panel) 55%);
+      text-decoration: none;
+      transition: transform .2s ease, border-color .2s ease;
+    }
+
+    .card::after {
+      content: "";
+      position: absolute;
+      inset: auto -5rem -7rem auto;
+      width: 15rem;
+      height: 15rem;
+      border-radius: 50%;
+      background: var(--course);
+      opacity: .08;
+      filter: blur(8px);
+    }
+
+    .card:hover,
+    .card:focus-visible {
+      transform: translateY(-4px);
+      border-color: color-mix(in srgb, var(--course) 55%, transparent);
+      outline: none;
+    }
+
+    .dotnet { --course: #a98bff; }
+    .java { --course: #ff9d66; }
+    .git { --course: #ff7061; }
+    .symfony { --course: #69e3c4; }
+
+    .number {
+      color: var(--course);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: .82rem;
+      font-weight: 800;
+    }
+
+    h2 {
+      margin: 2.6rem 0 .75rem;
+      font-size: clamp(1.8rem, 4vw, 2.6rem);
+      letter-spacing: -.035em;
+    }
+
+    .card p {
+      max-width: 34rem;
+      margin: 0;
+      padding-bottom: 3.5rem;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+
+    .meta {
+      position: absolute;
+      left: clamp(1.5rem, 4vw, 2.2rem);
+      bottom: 1.8rem;
+      display: flex;
+      align-items: center;
+      gap: .65rem;
+      color: var(--course);
+      font-size: .9rem;
+      font-weight: 750;
+    }
+
+    footer {
+      padding: 0 0 2.5rem;
+      color: var(--muted);
+      font-size: .85rem;
+    }
+
+    @media (max-width: 720px) {
+      header span { display: none; }
+      .hero { padding-top: 3.5rem; }
+      .grid { grid-template-columns: 1fr; }
+      .card { min-height: 290px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="./">AI LEARN <span>YOU</span></a>
+      <span>Guides pratiques pour développeurs</span>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="titre-principal">
+        <p class="eyebrow">Apprendre en profondeur</p>
+        <h1 id="titre-principal">Choisis ton prochain terrain de jeu.</h1>
+        <p class="intro">Des parcours structurés, des exemples concrets et des exercices pour comprendre les outils au-delà de leur syntaxe.</p>
+        <div class="stats" aria-label="Contenu disponible">
+          <span class="stat">4 parcours</span>
+          <span class="stat">32 chapitres</span>
+          <span class="stat">10 défis Git</span>
+        </div>
+      </section>
+
+      <section class="grid" aria-label="Tutoriels disponibles">
+        <a class="card dotnet" href="dotnet/index.html">
+          <span class="number">01 / .NET</span>
+          <h2>Du langage à la production</h2>
+          <p>C#, LINQ, asynchronisme, ASP.NET Core, Entity Framework, tests et déploiement pour les développeurs venant de PHP ou JavaScript.</p>
+          <span class="meta">10 chapitres <span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="card java" href="java/index.html">
+          <span class="number">02 / JAVA</span>
+          <h2>Java moderne, sans détour</h2>
+          <p>Outillage, types, objets, génériques, Streams, entrées-sorties et concurrence dans un parcours destiné aux développeurs expérimentés.</p>
+          <span class="meta">7 chapitres <span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="card git" href="git/index.html">
+          <span class="number">03 / GIT</span>
+          <h2>Comprendre l’historique</h2>
+          <p>Modèle interne, branches, rebase, dépôts distants et récupération, complétés par dix dépôts volontairement cassés à réparer.</p>
+          <span class="meta">7 chapitres + 10 défis <span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="card symfony" href="symfony-advanced/index.html">
+          <span class="number">04 / SYMFONY</span>
+          <h2>De Symfony 3 à Symfony 8</h2>
+          <p>Une remise à niveau complète sur Flex, le conteneur, les attributs, la sécurité, Symfony UX et la migration d’applications historiques.</p>
+          <span class="meta">8 chapitres <span aria-hidden="true">→</span></span>
+        </a>
+      </section>
+    </main>
+
+    <footer>Contenu pédagogique open source — conçu pour apprendre en pratiquant.</footer>
+  </div>
+</body>
+</html>
