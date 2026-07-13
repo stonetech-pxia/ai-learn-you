@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Lambdas, Streams &amp; Optional — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 05 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 05</span>
+    <h1>Lambdas, Streams &amp; Optional</h1>
+    <p class="lead">Depuis Java 8, le langage a un versant fonctionnel complet : lambdas, références de
+    méthodes et pipelines de transformation. Si tu viens de JavaScript ou Python, tu es en terrain connu —
+    avec un typage plus strict et quelques conventions à apprendre.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#lambdas">Lambdas &amp; interfaces fonctionnelles</a></li>
+      <li><a href="#refs">Références de méthodes</a></li>
+      <li><a href="#streams">Le pipeline Stream</a></li>
+      <li><a href="#collect">Collecter les résultats</a></li>
+      <li><a href="#optional">Optional</a></li>
+      <li><a href="#quand">Stream ou boucle ?</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="lambdas">Lambdas &amp; interfaces fonctionnelles</h2>
+  <p>Java n'a pas de type « fonction ». Une lambda est l'implémentation anonyme d'une
+  <strong>interface fonctionnelle</strong> — une interface à une seule méthode abstraite. Le type attendu
+  détermine la signature de la lambda :</p>
+
+  <pre><code><span class="c">// Les 4 interfaces de java.util.function à connaître par cœur :</span>
+<span class="h">Predicate</span>&lt;String&gt; estVide   = s -&gt; s.isEmpty();        <span class="c">// T → boolean</span>
+<span class="h">Function</span>&lt;String, Integer&gt; longueur = s -&gt; s.length();   <span class="c">// T → R</span>
+<span class="h">Consumer</span>&lt;String&gt; afficher   = s -&gt; System.out.println(s); <span class="c">// T → (rien)</span>
+<span class="h">Supplier</span>&lt;String&gt; fabrique   = () -&gt; UUID.randomUUID().toString(); <span class="c">// () → T</span>
+
+estVide.test(<span class="o">""</span>)          <span class="c">// true — chaque interface a SA méthode d'appel</span>
+longueur.apply(<span class="o">"java"</span>)    <span class="c">// 4</span>
+
+<span class="c">// Syntaxe : paramètres → expression, ou bloc avec return</span>
+(a, b) -&gt; a + b
+s -&gt; { <span class="k">var</span> t = s.strip(); <span class="k">return</span> t.toUpperCase(); }</code></pre>
+
+  <p>Tes propres interfaces à méthode unique acceptent aussi des lambdas — c'est ainsi que
+  <code>Comparator</code>, <code>Runnable</code> et les callbacks des frameworks fonctionnent :</p>
+
+  <pre><code>noms.sort((a, b) -&gt; a.length() - b.length());       <span class="c">// Comparator en lambda</span>
+<span class="k">new</span> Thread(() -&gt; System.out.println(<span class="o">"hello"</span>)).start(); <span class="c">// Runnable en lambda</span></code></pre>
+
+  <div class="note">
+    <strong>Capture : « effectively final ».</strong> Une lambda peut lire les variables locales
+    environnantes, mais seulement si elles ne sont jamais réassignées. <code>int total = 0;
+    liste.forEach(x -&gt; total += x);</code> ne compile pas — c'est volontaire, et le signe qu'il faut
+    soit une boucle, soit une réduction de stream.
+  </div>
+
+  <h2 id="refs">Références de méthodes</h2>
+  <p>Quand la lambda ne fait que déléguer à une méthode existante, la <strong>référence de méthode</strong>
+  (<code>::</code>) est plus lisible. Quatre formes :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Forme</th><th>Équivalent lambda</th><th>Exemple</th></tr></thead>
+    <tbody>
+      <tr><td>Statique</td><td><code>s -&gt; Integer.parseInt(s)</code></td><td><code>Integer::parseInt</code></td></tr>
+      <tr><td>Instance (receveur libre)</td><td><code>s -&gt; s.length()</code></td><td><code>String::length</code></td></tr>
+      <tr><td>Instance (receveur fixé)</td><td><code>x -&gt; System.out.println(x)</code></td><td><code>System.out::println</code></td></tr>
+      <tr><td>Constructeur</td><td><code>() -&gt; new ArrayList&lt;&gt;()</code></td><td><code>ArrayList::new</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="streams">Le pipeline Stream</h2>
+  <p>Un <code>Stream</code> est un pipeline de transformation sur une séquence — l'équivalent des
+  compréhensions Python ou du chaînage <code>map/filter</code> JavaScript, en <strong>paresseux</strong> :
+  rien ne s'exécute avant l'opération terminale. Structure invariable :
+  <em>source → opérations intermédiaires → opération terminale</em>.</p>
+
+  <pre><code><span class="k">record</span> <span class="h">Commande</span>(<span class="h">String</span> client, <span class="k">double</span> montant, <span class="k">boolean</span> payee) {}
+
+<span class="h">List</span>&lt;String&gt; gros = commandes.stream()          <span class="c">// source</span>
+    .filter(<span class="h">Commande</span>::payee)                     <span class="c">// intermédiaire : garde les payées</span>
+    .filter(c -&gt; c.montant() &gt; 100)              <span class="c">// intermédiaire : montant &gt; 100</span>
+    .map(<span class="h">Commande</span>::client)                       <span class="c">// intermédiaire : Commande → String</span>
+    .sorted()                                     <span class="c">// intermédiaire : trie</span>
+    .distinct()                                   <span class="c">// intermédiaire : déduplique</span>
+    .toList();                                    <span class="c">// terminale : matérialise</span></code></pre>
+
+  <p>Les opérations à connaître :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Opération</th><th>Rôle</th><th>Type</th></tr></thead>
+    <tbody>
+      <tr><td><code>filter(pred)</code></td><td>Garde les éléments qui passent le test</td><td>intermédiaire</td></tr>
+      <tr><td><code>map(fn)</code></td><td>Transforme chaque élément</td><td>intermédiaire</td></tr>
+      <tr><td><code>flatMap(fn)</code></td><td>Transforme en streams et aplatit</td><td>intermédiaire</td></tr>
+      <tr><td><code>sorted()</code> / <code>distinct()</code> / <code>limit(n)</code></td><td>Tri, déduplication, troncature</td><td>intermédiaire</td></tr>
+      <tr><td><code>toList()</code> / <code>collect(...)</code></td><td>Matérialise le résultat</td><td>terminale</td></tr>
+      <tr><td><code>count()</code> / <code>sum()</code> / <code>reduce(...)</code></td><td>Agrège en une valeur</td><td>terminale</td></tr>
+      <tr><td><code>anyMatch</code> / <code>allMatch</code> / <code>noneMatch</code></td><td>Tests booléens (court-circuit)</td><td>terminale</td></tr>
+      <tr><td><code>findFirst()</code> / <code>max(cmp)</code> / <code>min(cmp)</code></td><td>Retournent un <code>Optional</code></td><td>terminale</td></tr>
+      <tr><td><code>forEach(action)</code></td><td>Effet de bord sur chaque élément</td><td>terminale</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Pour les nombres, les variantes primitives <code>IntStream</code>, <code>LongStream</code>,
+  <code>DoubleStream</code> évitent l'autoboxing et offrent <code>sum()</code>, <code>average()</code> :</p>
+
+  <pre><code><span class="k">double</span> total = commandes.stream()
+    .mapToDouble(<span class="h">Commande</span>::montant)     <span class="c">// Stream&lt;Commande&gt; → DoubleStream</span>
+    .sum();
+
+IntStream.rangeClosed(1, 100).sum()      <span class="c">// 5050 — le range() de Python</span></code></pre>
+
+  <div class="warn">
+    <strong>Un stream se consomme une fois.</strong> Réutiliser un stream après son opération terminale
+    lance <code>IllegalStateException</code>. Un stream n'est pas une collection : c'est une exécution.
+    Repars de la source (<code>liste.stream()</code>) pour un second parcours.
+  </div>
+
+  <h2 id="collect">Collecter : toList, joining, groupingBy</h2>
+  <p>L'opération terminale <code>collect(Collector)</code> est la plus polyvalente. Les collecteurs de
+  <code>java.util.stream.Collectors</code> couvrent l'essentiel des besoins :</p>
+
+  <pre><code><span class="k">import static</span> java.util.stream.Collectors.*;   <span class="c">// import statique idiomatique</span>
+
+.collect(toSet())                                <span class="c">// Set au lieu de List</span>
+.collect(joining(<span class="o">", "</span>, <span class="o">"["</span>, <span class="o">"]"</span>))               <span class="c">// "[a, b, c]" — jointure de Strings</span>
+.collect(toMap(<span class="h">Commande</span>::client, <span class="h">Commande</span>::montant))  <span class="c">// Map client → montant</span>
+
+<span class="c">// Le plus puissant : groupingBy — le GROUP BY de SQL</span>
+<span class="h">Map</span>&lt;String, List&lt;Commande&gt;&gt; parClient = commandes.stream()
+    .collect(groupingBy(<span class="h">Commande</span>::client));
+
+<span class="c">// Avec un collecteur "aval" : total par client</span>
+<span class="h">Map</span>&lt;String, Double&gt; caParClient = commandes.stream()
+    .collect(groupingBy(<span class="h">Commande</span>::client, summingDouble(<span class="h">Commande</span>::montant)));</code></pre>
+
+  <h2 id="optional">Optional : l'absence typée</h2>
+  <p><code>Optional&lt;T&gt;</code> matérialise « peut-être une valeur » dans le type, au lieu du
+  <code>null</code> implicite. Les opérations terminales de stream qui peuvent ne rien trouver en
+  retournent un — et on le consomme sans jamais appeler <code>get()</code> à l'aveugle :</p>
+
+  <pre><code><span class="h">Optional</span>&lt;Commande&gt; plusGrosse = commandes.stream()
+    .max(Comparator.comparingDouble(<span class="h">Commande</span>::montant));
+
+<span class="c">// Les façons SAINES de consommer un Optional :</span>
+plusGrosse.ifPresent(c -&gt; System.out.println(c.client()));
+<span class="k">double</span> m = plusGrosse.map(<span class="h">Commande</span>::montant).orElse(0.0);
+<span class="h">Commande</span> c = plusGrosse.orElseThrow(() -&gt; <span class="k">new</span> IllegalStateException(<span class="o">"aucune commande"</span>));
+
+<span class="c">// L'anti-pattern qui annule tout l'intérêt :</span>
+<span class="k">if</span> (plusGrosse.isPresent()) { <span class="k">var</span> x = plusGrosse.get(); ... }  <span class="c">// = un null-check déguisé</span></code></pre>
+
+  <div class="note">
+    <strong>Portée d'Optional.</strong> Conçu pour les <em>types de retour</em> (« cette recherche peut ne
+    rien trouver »). Ne l'utilise ni pour les champs, ni pour les paramètres, ni dans les collections —
+    conventions confirmées par toute la communauté. À l'intérieur d'une classe, un <code>null</code> bien
+    encapsulé reste normal.
+  </div>
+
+  <h2 id="quand">Stream ou boucle ?</h2>
+  <p>Un stream brille pour les <strong>transformations de données</strong> : filtrer, projeter, grouper,
+  agréger. Une boucle reste meilleure pour les effets de bord, les indices, les
+  <code>break</code>/<code>continue</code>, les exceptions checked (thème 06), ou quand l'imbrication
+  devient illisible. Si ton stream dépasse ~5 étapes ou contient des lambdas multi-lignes, extrais des
+  méthodes ou repasse en boucle. La lisibilité prime.</p>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Lambda = implémentation d'une interface à méthode unique
+    (<code>Predicate</code>, <code>Function</code>, <code>Consumer</code>, <code>Supplier</code>).
+    <code>::</code> quand la lambda ne fait que déléguer. Pipeline : source → intermédiaires (paresseuses)
+    → terminale. <code>groupingBy</code> = GROUP BY. <code>Optional</code> en retour, consommé par
+    <code>map/orElse/ifPresent</code>, jamais par <code>get()</code> nu.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Dans JShell, prépare ce jeu de données :
+    <code>record Ville(String nom, String pays, int population) {}</code> et une liste de 6-8 villes de
+    2-3 pays différents.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Premier pipeline</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Produis la liste des noms des villes de plus d'un million d'habitants, triés alphabétiquement,
+      en un seul pipeline.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> villes = List.of(
+    <span class="k">new</span> Ville(<span class="o">"Paris"</span>, <span class="o">"FR"</span>, 2_100_000), <span class="k">new</span> Ville(<span class="o">"Lyon"</span>, <span class="o">"FR"</span>, 520_000),
+    <span class="k">new</span> Ville(<span class="o">"Berlin"</span>, <span class="o">"DE"</span>, 3_700_000), <span class="k">new</span> Ville(<span class="o">"Munich"</span>, <span class="o">"DE"</span>, 1_500_000),
+    <span class="k">new</span> Ville(<span class="o">"Tokyo"</span>, <span class="o">"JP"</span>, 14_000_000), <span class="k">new</span> Ville(<span class="o">"Osaka"</span>, <span class="o">"JP"</span>, 2_700_000));
+
+villes.stream()
+    .filter(v -&gt; v.population() &gt; 1_000_000)
+    .map(<span class="h">Ville</span>::nom)
+    .sorted()
+    .toList()
+<span class="c">// [Berlin, Munich, Osaka, Paris, Tokyo]</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Lambda vs référence de méthode</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Réécris chacune de ces lambdas en référence de méthode :
+      <code>s -&gt; s.toUpperCase()</code> · <code>x -&gt; String.valueOf(x)</code> ·
+      <code>() -&gt; new HashMap&lt;&gt;()</code> · <code>(a, b) -&gt; a.compareTo(b)</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>s -&gt; s.toUpperCase()        <span class="c">// String::toUpperCase   (receveur libre)</span>
+x -&gt; String.valueOf(x)      <span class="c">// String::valueOf       (statique)</span>
+() -&gt; <span class="k">new</span> HashMap&lt;&gt;()       <span class="c">// HashMap::new          (constructeur)</span>
+(a, b) -&gt; a.compareTo(b)    <span class="c">// Comparable::compareTo — ou pour un Comparator</span>
+                             <span class="c">// de String : Comparator.naturalOrder()</span></code></pre>
+        <p>Astuce IDE : IntelliJ et Eclipse proposent la conversion automatique dans les deux sens —
+        bon moyen d'apprendre les correspondances.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">GROUP BY en mémoire</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Toujours avec les villes : (a) construis la <code>Map&lt;String, List&lt;Ville&gt;&gt;</code> des
+      villes par pays ; (b) la <code>Map&lt;String, Long&gt;</code> du <em>nombre</em> de villes par pays ;
+      (c) la <code>Map&lt;String, Integer&gt;</code> de la population totale par pays.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">import static</span> java.util.stream.Collectors.*;
+
+<span class="c">// (a) groupement simple</span>
+villes.stream().collect(groupingBy(<span class="h">Ville</span>::pays))
+
+<span class="c">// (b) avec comptage aval</span>
+villes.stream().collect(groupingBy(<span class="h">Ville</span>::pays, counting()))
+<span class="c">// {DE=2, FR=2, JP=2}</span>
+
+<span class="c">// (c) avec somme aval</span>
+villes.stream().collect(groupingBy(<span class="h">Ville</span>::pays, summingInt(<span class="h">Ville</span>::population)))
+<span class="c">// {DE=5200000, FR=2620000, JP=16700000}</span></code></pre>
+        <p>Le second argument de <code>groupingBy</code> (le collecteur « aval ») transforme chaque groupe.
+        <code>counting()</code>, <code>summingInt()</code>, <code>mapping()</code>,
+        <code>averagingDouble()</code>… se composent comme des clauses SQL.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Optional de bout en bout</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris une méthode <code>Optional&lt;Ville&gt; plusPeuplee(List&lt;Ville&gt; villes, String pays)</code>
+      qui retourne la ville la plus peuplée d'un pays donné. Consomme-la trois fois : avec
+      <code>ifPresentOrElse</code>, avec <code>map(...).orElse("aucune")</code>, et avec
+      <code>orElseThrow</code>. Teste avec un pays inexistant.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">static</span> <span class="h">Optional</span>&lt;Ville&gt; plusPeuplee(<span class="h">List</span>&lt;Ville&gt; villes, <span class="h">String</span> pays) {
+    <span class="k">return</span> villes.stream()
+        .filter(v -&gt; v.pays().equals(pays))
+        .max(Comparator.comparingInt(<span class="h">Ville</span>::population));
+}
+
+<span class="k">var</span> r = plusPeuplee(villes, <span class="o">"IT"</span>);      <span class="c">// Optional.empty — pas d'exception, pas de null</span>
+
+r.ifPresentOrElse(
+    v -&gt; System.out.println(v.nom()),
+    () -&gt; System.out.println(<span class="o">"aucune"</span>));
+
+<span class="h">String</span> nom = r.map(<span class="h">Ville</span>::nom).orElse(<span class="o">"aucune"</span>);
+
+<span class="h">Ville</span> v = r.orElseThrow(() -&gt; <span class="k">new</span> NoSuchElementException(<span class="o">"pays inconnu"</span>));</code></pre>
+        <p>Remarque comme l'absence traverse le code <em>dans le type</em> : impossible d'oublier le cas
+        vide, le compilateur t'oblige à choisir une stratégie.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">flatMap : compter les mots</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>À partir de <code>List&lt;String&gt; lignes</code> (plusieurs phrases), produis la
+      <code>Map&lt;String, Long&gt;</code> des fréquences de chaque mot, en minuscules, via un seul
+      pipeline. Indice : <code>flatMap</code> + <code>Arrays.stream(ligne.split(" "))</code>. Compare avec
+      la version <code>merge</code> du thème 04.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> lignes = List.of(<span class="o">"le chat dort"</span>, <span class="o">"le chien dort dehors"</span>, <span class="o">"le chat joue"</span>);
+
+<span class="k">var</span> frequences = lignes.stream()
+    .flatMap(l -&gt; Arrays.stream(l.split(<span class="o">" "</span>)))   <span class="c">// Stream&lt;String&gt; de MOTS, aplati</span>
+    .map(<span class="h">String</span>::toLowerCase)
+    .collect(groupingBy(m -&gt; m, counting()));
+<span class="c">// {chat=2, chien=1, dehors=1, dort=2, joue=1, le=3}</span></code></pre>
+        <p><code>map</code> aurait donné un <code>Stream&lt;String[]&gt;</code> (un tableau par ligne) ;
+        <code>flatMap</code> fusionne ces sous-séquences en un seul flux de mots. C'est LA différence à
+        maîtriser. La version boucle + <code>merge</code> reste parfaitement défendable — les deux idiomes
+        coexistent dans les vraies bases de code.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="04-generiques-collections.html"><span class="dir">← Thème précédent</span><span class="lbl">04 · Génériques &amp; collections</span></a>
+    <a class="next" href="06-exceptions-io.html"><span class="dir">Thème suivant →</span><span class="lbl">06 · Exceptions &amp; I/O</span></a>
+  </div>
+
+</div>
+</body>
+</html>

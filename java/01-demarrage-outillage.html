@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Démarrage &amp; outillage — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 01 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 01</span>
+    <h1>Démarrage &amp; outillage</h1>
+    <p class="lead">Avant d'écrire du Java, comprendre <em>où</em> il s'exécute. La JVM est ce qui distingue
+    Java d'un langage compilé classique — et ce qui explique le jargon : JDK, bytecode, classpath.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#jvm">JDK, JVM, bytecode</a></li>
+      <li><a href="#hello">Compiler et exécuter</a></li>
+      <li><a href="#jshell">JShell, le REPL</a></li>
+      <li><a href="#structure">Packages &amp; structure de projet</a></li>
+      <li><a href="#maven">Maven en 10 minutes</a></li>
+      <li><a href="#versions">Versions de Java</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="jvm">JDK, JVM et bytecode : le modèle d'exécution</h2>
+  <p>Java n'est ni interprété comme Python, ni compilé en natif comme Go. Le compilateur
+  <code>javac</code> produit du <strong>bytecode</strong> (fichiers <code>.class</code>), un langage
+  intermédiaire portable. Ce bytecode est exécuté par la <strong>JVM</strong> (Java Virtual Machine),
+  qui le compile en code machine <em>à la volée</em> (JIT — Just In Time). D'où le slogan historique :
+  « write once, run anywhere ».</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Sigle</th><th>C'est quoi</th><th>Analogie</th></tr></thead>
+    <tbody>
+      <tr><td><strong>JVM</strong></td><td>La machine virtuelle qui exécute le bytecode (JIT, garbage collector)</td><td>L'interpréteur CPython, en beaucoup plus optimisé</td></tr>
+      <tr><td><strong>JRE</strong></td><td>JVM + bibliothèque standard. Suffit pour <em>exécuter</em></td><td>Le runtime Node.js sans npm</td></tr>
+      <tr><td><strong>JDK</strong></td><td>JRE + compilateur + outils (<code>javac</code>, <code>jshell</code>, <code>jar</code>…). Pour <em>développer</em></td><td>La toolchain complète</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note">
+    <strong>Conséquence pratique.</strong> La JVM est un runtime partagé par plusieurs langages : Kotlin,
+    Scala, Clojure et Groovy compilent vers le même bytecode et utilisent les mêmes bibliothèques.
+    Apprendre Java, c'est aussi ouvrir la porte à tout cet écosystème.
+  </div>
+
+  <p>Deux autres points structurants, à intégrer dès le départ :</p>
+  <ul>
+    <li>La mémoire est gérée par un <strong>garbage collector</strong> : pas de <code>free</code>, pas de comptage de références manuel.</li>
+    <li>Java est <strong>statiquement et fortement typé</strong> : tout est vérifié à la compilation. Beaucoup d'erreurs qui explosent au runtime en Python/JS ne compilent simplement pas en Java.</li>
+  </ul>
+
+  <h2 id="hello">Compiler et exécuter à la main</h2>
+  <p>Une fois dans sa vie, il faut le faire sans IDE ni build tool, pour comprendre ce que les outils
+  automatisent. Tout programme Java démarre par une méthode <code>main</code> dans une classe :</p>
+
+  <pre><code><span class="c">// Fichier : Hello.java — le nom du fichier DOIT égaler le nom de la classe publique</span>
+<span class="k">public class</span> <span class="h">Hello</span> {
+    <span class="k">public static void</span> main(<span class="h">String</span>[] args) {
+        System.out.println(<span class="o">"Bonjour, "</span> + (args.length &gt; 0 ? args[0] : <span class="o">"monde"</span>));
+    }
+}</code></pre>
+
+  <pre><code><span class="c"># Méthode classique : compiler puis exécuter</span>
+<span class="p">$</span> <span class="k">javac</span> Hello.java          <span class="c"># produit Hello.class (bytecode)</span>
+<span class="p">$</span> <span class="k">java</span> Hello Alice           <span class="c"># exécute la classe (sans l'extension !)</span>
+<span class="o">Bonjour, Alice</span>
+
+<span class="c"># Depuis Java 11 : exécution directe d'un fichier source, sans javac</span>
+<span class="p">$</span> <span class="k">java</span> Hello.java
+<span class="o">Bonjour, monde</span></code></pre>
+
+  <div class="warn">
+    <strong>Le rituel <code>public static void main(String[] args)</code>.</strong> C'est la signature
+    exacte que la JVM cherche comme point d'entrée. <code>static</code> = appelable sans instancier la
+    classe ; <code>String[] args</code> = les arguments de la ligne de commande. Depuis Java 25, une forme
+    allégée existe (<code>void main()</code> sans classe explicite), mais tu croiseras la forme complète
+    dans 99&nbsp;% du code existant.
+  </div>
+
+  <h2 id="jshell">JShell : le REPL pour expérimenter</h2>
+  <p>Depuis Java 9, plus besoin de créer un fichier pour tester trois lignes. <code>jshell</code> est
+  l'équivalent du REPL Python ou de la console Node — c'est ton meilleur ami pendant tout ce tutoriel :</p>
+
+  <pre><code><span class="p">$</span> <span class="k">jshell</span>
+jshell&gt; <span class="k">int</span> x = 40 + 2
+<span class="o">x ==&gt; 42</span>
+jshell&gt; <span class="h">String</span> s = <span class="o">"abc"</span>.repeat(3)
+<span class="o">s ==&gt; "abcabcabc"</span>
+jshell&gt; s.length()
+<span class="o">$3 ==&gt; 9</span>
+jshell&gt; /vars          <span class="c">// liste les variables ; /exit pour sortir</span></code></pre>
+
+  <div class="tip">
+    <strong>Réflexe à prendre.</strong> Un doute sur le comportement d'une méthode, d'un opérateur, d'une
+    conversion ? Ouvre <code>jshell</code> et vérifie en 10 secondes. Dans JShell, le point-virgule final
+    est optionnel — mais dans un fichier <code>.java</code>, il est obligatoire.
+  </div>
+
+  <h2 id="structure">Packages &amp; structure de projet</h2>
+  <p>Les classes Java sont organisées en <strong>packages</strong> — des espaces de noms hiérarchiques
+  qui correspondent (obligatoirement) à l'arborescence des dossiers. La convention est le nom de domaine
+  inversé : <code>com.monentreprise.monprojet</code>.</p>
+
+  <pre><code><span class="c">// Fichier : src/main/java/com/exemple/facturation/Facture.java</span>
+<span class="k">package</span> com.exemple.facturation;         <span class="c">// doit refléter le chemin du fichier</span>
+
+<span class="k">import</span> java.time.LocalDate;              <span class="c">// import d'une classe d'un autre package</span>
+<span class="k">import</span> java.util.List;
+
+<span class="k">public class</span> <span class="h">Facture</span> { <span class="c">/* ... */</span> }</code></pre>
+
+  <p>La structure standard d'un projet (imposée par Maven/Gradle, suivie par tous les IDE) :</p>
+
+  <pre><code>mon-projet/
+├── pom.xml                          <span class="c"># descripteur Maven (ou build.gradle)</span>
+├── src/
+│   ├── main/
+│   │   ├── java/                    <span class="c"># le code de production</span>
+│   │   │   └── com/exemple/...
+│   │   └── resources/               <span class="c"># fichiers de config, non compilés</span>
+│   └── test/
+│       └── java/                    <span class="c"># les tests (même packages que main)</span>
+└── target/                          <span class="c"># sortie de build (à gitignorer)</span></code></pre>
+
+  <p>Le <strong>classpath</strong> est la liste des endroits où la JVM cherche les classes : tes dossiers
+  de <code>.class</code> et les <code>.jar</code> de tes dépendances (un <code>.jar</code> est simplement
+  un zip de <code>.class</code>). 90&nbsp;% des erreurs <code>ClassNotFoundException</code> ou
+  <code>NoClassDefFoundError</code> sont des problèmes de classpath — en pratique, Maven ou l'IDE le
+  gèrent pour toi.</p>
+
+  <h2 id="maven">Maven en 10 minutes</h2>
+  <p><strong>Maven</strong> est le build tool historique (l'autre grand : Gradle). Il joue le rôle de
+  npm/pip/cargo : gestion des dépendances (depuis le dépôt central <em>Maven Central</em>), compilation,
+  tests, packaging. Tout est déclaré dans <code>pom.xml</code> :</p>
+
+  <pre><code>&lt;project&gt;
+  &lt;modelVersion&gt;4.0.0&lt;/modelVersion&gt;
+  &lt;groupId&gt;com.exemple&lt;/groupId&gt;           <span class="c">&lt;!-- ton organisation --&gt;</span>
+  &lt;artifactId&gt;mon-projet&lt;/artifactId&gt;      <span class="c">&lt;!-- nom du projet --&gt;</span>
+  &lt;version&gt;1.0-SNAPSHOT&lt;/version&gt;
+  &lt;properties&gt;
+    &lt;maven.compiler.release&gt;21&lt;/maven.compiler.release&gt;
+    &lt;project.build.sourceEncoding&gt;UTF-8&lt;/project.build.sourceEncoding&gt;
+  &lt;/properties&gt;
+  &lt;dependencies&gt;
+    &lt;dependency&gt;                            <span class="c">&lt;!-- équivalent d'une ligne de package.json --&gt;</span>
+      &lt;groupId&gt;com.fasterxml.jackson.core&lt;/groupId&gt;
+      &lt;artifactId&gt;jackson-databind&lt;/artifactId&gt;
+      &lt;version&gt;2.17.1&lt;/version&gt;
+    &lt;/dependency&gt;
+  &lt;/dependencies&gt;
+&lt;/project&gt;</code></pre>
+
+  <pre><code><span class="c"># Les commandes du quotidien</span>
+<span class="p">$</span> <span class="k">mvn compile</span>              <span class="c"># compile src/main/java → target/classes</span>
+<span class="p">$</span> <span class="k">mvn test</span>                 <span class="c"># compile + lance les tests</span>
+<span class="p">$</span> <span class="k">mvn package</span>              <span class="c"># produit target/mon-projet-1.0-SNAPSHOT.jar</span>
+<span class="p">$</span> <span class="k">mvn clean</span>                <span class="c"># supprime target/</span>
+
+<span class="c"># Générer un squelette de projet complet</span>
+<span class="p">$</span> <span class="k">mvn archetype:generate</span> -DgroupId=com.exemple -DartifactId=demo \
+    -DarchetypeArtifactId=maven-archetype-quickstart -DinteractiveMode=false</code></pre>
+
+  <div class="note">
+    <strong>XML, sérieusement ?</strong> Oui, et c'est verbeux — mais tu l'écris une fois et tu n'y touches
+    presque plus. Gradle utilise un DSL Kotlin/Groovy plus concis, au prix de plus de magie. Pour apprendre,
+    Maven est plus prévisible ; en entreprise tu croiseras les deux.
+  </div>
+
+  <h2 id="versions">Versions de Java : lesquelles comptent</h2>
+  <p>Une version majeure sort tous les 6 mois, mais seules les <strong>LTS</strong> (Long Term Support)
+  comptent en production : <strong>8</strong> (2014, legacy encore très présent), <strong>11</strong>,
+  <strong>17</strong>, <strong>21</strong> (2023 : virtual threads, pattern matching), <strong>25</strong> (2025).
+  Ce tutoriel cible Java 21+. Si tu lis du code d'entreprise, attends-toi à voir du Java 8/11 : pas de
+  <code>var</code>, pas de records, pas de switch expressions.</p>
+
+  <div class="tip">
+    <strong>À retenir.</strong> <code>javac</code> compile vers du bytecode, la JVM l'exécute (JIT + GC).
+    JDK = outils de dev, JRE = runtime seul. Un fichier = une classe publique du même nom, rangée dans un
+    package qui reflète le dossier. Maven gère dépendances et build via <code>pom.xml</code>.
+    <code>jshell</code> pour expérimenter.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Fais-les dans un dossier jetable, sans IDE : le but est de toucher la toolchain à la main.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Cycle compile / exécute</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris une classe <code>Calc</code> dont le <code>main</code> additionne tous ses arguments de ligne
+      de commande (des entiers) et affiche le total. Compile avec <code>javac</code>, exécute avec
+      <code>java</code>. Indice : <code>Integer.parseInt(String)</code> convertit une chaîne en <code>int</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">public class</span> <span class="h">Calc</span> {
+    <span class="k">public static void</span> main(<span class="h">String</span>[] args) {
+        <span class="k">int</span> total = 0;
+        <span class="k">for</span> (<span class="h">String</span> arg : args) {          <span class="c">// boucle for-each sur le tableau</span>
+            total += Integer.parseInt(arg);
+        }
+        System.out.println(total);
+    }
+}</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">javac</span> Calc.java
+<span class="p">$</span> <span class="k">java</span> Calc 10 20 12
+<span class="o">42</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Regarder le bytecode en face</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Toujours avec <code>Calc.class</code> : utilise <code>javap</code> (fourni avec le JDK) pour
+      afficher la signature de la classe compilée, puis <code>javap -c</code> pour voir le bytecode.
+      Repère l'instruction qui correspond à l'addition.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">javap</span> Calc              <span class="c"># les membres publics</span>
+<span class="p">$</span> <span class="k">javap</span> -c Calc           <span class="c"># le bytecode désassemblé</span>
+  ...
+  <span class="h">iadd</span>                     <span class="c"># addition d'entiers sur la pile de la JVM</span>
+  ...</code></pre>
+        <p>Tu viens de constater que <code>.class</code> n'est pas du code machine mais un jeu
+        d'instructions pour la JVM — c'est ce que le JIT traduira en natif à l'exécution.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Explorer une API dans JShell</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Dans <code>jshell</code>, sans documentation : découvre trois méthodes utiles de
+      <code>String</code> en tapant <code>"test".</code> puis <kbd>Tab</kbd> (autocomplétion). Vérifie ce que
+      donnent <code>"  a b  ".strip()</code>, <code>"a,b,c".split(",")</code> et
+      <code>String.join("-", "x", "y", "z")</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>jshell&gt; <span class="o">"  a b  "</span>.strip()
+<span class="o">$1 ==&gt; "a b"</span>
+jshell&gt; <span class="o">"a,b,c"</span>.split(<span class="o">","</span>)
+<span class="o">$2 ==&gt; String[3] { "a", "b", "c" }</span>
+jshell&gt; String.join(<span class="o">"-"</span>, <span class="o">"x"</span>, <span class="o">"y"</span>, <span class="o">"z"</span>)
+<span class="o">$3 ==&gt; "x-y-z"</span></code></pre>
+        <p>L'autocomplétion de JShell est un excellent moyen de découvrir la bibliothèque standard sans
+        quitter le terminal. <kbd>Shift+Tab v</kbd> sur une expression crée même une variable typée.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Provoquer une erreur de classpath</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée un fichier <code>Outil.java</code> avec <code>package com.exemple.util;</code> en première
+      ligne, mais place-le à la racine (mauvais dossier). Compile avec <code>javac -d out Outil.java</code>
+      puis essaie <code>java Outil</code> et <code>java -cp out com.exemple.util.Outil</code>. Explique
+      chaque résultat.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="p">$</span> <span class="k">javac</span> -d out Outil.java     <span class="c"># -d crée l'arborescence du package : out/com/exemple/util/Outil.class</span>
+<span class="p">$</span> <span class="k">java</span> Outil
+<span class="o">Error: Could not find or load main class Outil</span>   <span class="c"># mauvais nom ET pas dans le classpath</span>
+<span class="p">$</span> <span class="k">java</span> -cp out com.exemple.util.Outil             <span class="c"># nom qualifié complet + classpath → OK</span></code></pre>
+        <p>Leçons : (1) une classe s'exécute toujours par son <strong>nom qualifié complet</strong>
+        (package inclus) ; (2) <code>-cp</code> indique où chercher ; (3) <code>-d</code> range le
+        bytecode selon le package. C'est exactement ce que Maven et l'IDE font pour toi en permanence.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Premier projet Maven</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Génère un projet avec l'archétype quickstart (commande dans la section Maven). Ajoute la dépendance
+      <code>com.google.code.gson:gson:2.11.0</code> au <code>pom.xml</code>, puis modifie <code>App.java</code>
+      pour sérialiser un objet en JSON avec <code>new Gson().toJson(...)</code>. Lance avec
+      <code>mvn compile exec:java -Dexec.mainClass=com.exemple.App</code> (plugin exec) ou via <code>mvn package</code> + <code>java -cp</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">&lt;!-- dans &lt;dependencies&gt; du pom.xml --&gt;</span>
+&lt;dependency&gt;
+  &lt;groupId&gt;com.google.code.gson&lt;/groupId&gt;
+  &lt;artifactId&gt;gson&lt;/artifactId&gt;
+  &lt;version&gt;2.11.0&lt;/version&gt;
+&lt;/dependency&gt;</code></pre>
+        <pre><code><span class="k">package</span> com.exemple;
+<span class="k">import</span> com.google.gson.Gson;
+
+<span class="k">public class</span> <span class="h">App</span> {
+    <span class="k">record</span> <span class="h">Point</span>(<span class="k">int</span> x, <span class="k">int</span> y) {}   <span class="c">// on verra les records au thème 03</span>
+    <span class="k">public static void</span> main(<span class="h">String</span>[] args) {
+        System.out.println(<span class="k">new</span> Gson().toJson(<span class="k">new</span> Point(3, 4)));
+        <span class="c">// {"x":3,"y":4}</span>
+    }
+}</code></pre>
+        <p>Au premier build, Maven télécharge Gson depuis Maven Central vers <code>~/.m2/repository</code>
+        (le cache local, équivalent de <code>node_modules</code> mais global) et l'ajoute au classpath.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="index.html"><span class="dir">← Retour</span><span class="lbl">Sommaire</span></a>
+    <a class="next" href="02-types-syntaxe.html"><span class="dir">Thème suivant →</span><span class="lbl">02 · Types &amp; syntaxe essentielle</span></a>
+  </div>
+
+</div>
+</body>
+</html>

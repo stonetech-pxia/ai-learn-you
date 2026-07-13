@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Exceptions &amp; I/O — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 06 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 06</span>
+    <h1>Exceptions &amp; I/O</h1>
+    <p class="lead">Java est le seul langage majeur avec des exceptions <em>vérifiées par le
+    compilateur</em> — une singularité qu'il faut comprendre pour lire n'importe quelle API. On l'applique
+    ensuite au terrain qui l'a motivée : les entrées/sorties.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#hierarchie">Checked vs unchecked</a></li>
+      <li><a href="#trycatch">try / catch / finally</a></li>
+      <li><a href="#twr">try-with-resources</a></li>
+      <li><a href="#pratiques">Bonnes pratiques</a></li>
+      <li><a href="#nio">Fichiers : Path &amp; Files</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="hierarchie">La hiérarchie : checked vs unchecked</h2>
+  <p>Toutes les exceptions descendent de <code>Throwable</code>. La distinction qui compte :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Famille</th><th>Hérite de</th><th>Le compilateur…</th><th>Exemples</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Checked</strong></td><td><code>Exception</code></td><td>…oblige à <code>catch</code> ou à déclarer <code>throws</code></td><td><code>IOException</code>, <code>SQLException</code></td></tr>
+      <tr><td><strong>Unchecked</strong></td><td><code>RuntimeException</code></td><td>…ne vérifie rien</td><td><code>NullPointerException</code>, <code>IllegalArgumentException</code>, <code>IndexOutOfBoundsException</code></td></tr>
+      <tr><td><strong>Error</strong></td><td><code>Error</code></td><td>…ne vérifie rien ; on ne les attrape pas</td><td><code>OutOfMemoryError</code>, <code>StackOverflowError</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>L'idée d'origine : une exception <strong>checked</strong> signale un échec <em>attendu et
+  récupérable</em> dû au monde extérieur (fichier absent, réseau coupé) — l'appelant <strong>doit</strong>
+  décider quoi en faire. Une <strong>unchecked</strong> signale un <em>bug</em> (déréférencer null,
+  index hors bornes) — on le corrige, on ne l'attrape pas :</p>
+
+  <pre><code><span class="c">// Cette méthode DÉCLARE qu'elle peut échouer : l'appelant est prévenu par le type</span>
+<span class="k">public</span> <span class="h">String</span> lireConfig(<span class="h">Path</span> p) <span class="k">throws</span> <span class="h">IOException</span> {
+    <span class="k">return</span> Files.readString(p);
+}
+
+<span class="c">// L'appelant n'a que deux options — ignorer n'existe pas :</span>
+lireConfig(chemin);                        <span class="c">// ERREUR de compilation !</span>
+<span class="c">// option 1 : traiter ici</span>
+<span class="k">try</span> { config = lireConfig(chemin); } <span class="k">catch</span> (<span class="h">IOException</span> e) { config = DEFAUT; }
+<span class="c">// option 2 : propager — ajouter "throws IOException" à SA propre signature</span></code></pre>
+
+  <div class="note">
+    <strong>Verdict de l'histoire.</strong> Les checked exceptions sont controversées — aucun langage
+    postérieur ne les a reprises, et elles cohabitent mal avec les lambdas (thème 05). La pratique moderne
+    les réserve aux I/O et convertit souvent en unchecked aux frontières
+    (<code>throw new UncheckedIOException(e)</code>). Mais tu <em>dois</em> les comprendre : la moitié de
+    la bibliothèque standard en lance.
+  </div>
+
+  <h2 id="trycatch">try / catch / finally</h2>
+  <p>La mécanique est standard ; les détails de syntaxe Java :</p>
+
+  <pre><code><span class="k">try</span> {
+    <span class="k">int</span> n = Integer.parseInt(saisie);
+    <span class="k">int</span> resultat = 100 / n;
+} <span class="k">catch</span> (<span class="h">NumberFormatException</span> e) {          <span class="c">// du plus spécifique...</span>
+    System.err.println(<span class="o">"pas un nombre : "</span> + e.getMessage());
+} <span class="k">catch</span> (<span class="h">ArithmeticException</span> | <span class="h">IllegalStateException</span> e) {  <span class="c">// multi-catch avec |</span>
+    System.err.println(<span class="o">"calcul impossible"</span>);
+} <span class="k">catch</span> (<span class="h">RuntimeException</span> e) {               <span class="c">// ...au plus général (l'ordre compte)</span>
+    <span class="k">throw</span> e;                                  <span class="c">// re-lancer est toujours permis</span>
+} <span class="k">finally</span> {
+    <span class="c">// exécuté DANS TOUS LES CAS : succès, exception, return anticipé</span>
+}</code></pre>
+
+  <p>Lancer et créer les siennes — une exception est une classe comme une autre :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">SoldeInsuffisantException</span> <span class="k">extends</span> <span class="h">RuntimeException</span> {
+    <span class="k">public</span> SoldeInsuffisantException(<span class="k">long</span> manque) {
+        <span class="k">super</span>(<span class="o">"il manque "</span> + manque + <span class="o">" centimes"</span>);
+    }
+}
+
+<span class="k">if</span> (montant &gt; solde) <span class="k">throw new</span> SoldeInsuffisantException(montant - solde);</code></pre>
+
+  <h2 id="twr">try-with-resources : la fermeture garantie</h2>
+  <p>Tout objet qui implémente <code>AutoCloseable</code> (fichiers, connexions, sockets…) se déclare
+  entre parenthèses après <code>try</code> : il sera fermé automatiquement, même en cas d'exception, dans
+  l'ordre inverse d'ouverture. C'est l'équivalent du <code>with</code> Python ou du <code>using</code> C# :</p>
+
+  <pre><code><span class="c">// AVANT (Java 6) : le finally verbeux et piégeux — ne JAMAIS écrire ça aujourd'hui</span>
+<span class="h">BufferedReader</span> r = <span class="k">null</span>;
+<span class="k">try</span> {
+    r = Files.newBufferedReader(chemin);
+    ...
+} <span class="k">finally</span> {
+    <span class="k">if</span> (r != <span class="k">null</span>) r.close();      <span class="c">// et close() peut lui-même lancer...</span>
+}
+
+<span class="c">// APRÈS : try-with-resources</span>
+<span class="k">try</span> (<span class="k">var</span> reader = Files.newBufferedReader(chemin);
+     <span class="k">var</span> writer = Files.newBufferedWriter(sortie)) {
+    reader.lines().map(<span class="h">String</span>::strip).forEach(l -&gt; ...);
+}   <span class="c">// writer puis reader fermés ici, quoi qu'il arrive</span></code></pre>
+
+  <div class="warn">
+    <strong>Réflexe absolu.</strong> Ressource ouverte = try-with-resources, sans exception. Une ressource
+    non fermée ne casse pas tout de suite : elle fuit, et l'application meurt des heures plus tard
+    (« too many open files », pool de connexions épuisé). Les revues de code Java traquent ça en priorité.
+  </div>
+
+  <h2 id="pratiques">Bonnes pratiques : ce qui distingue un pro</h2>
+  <ul>
+    <li><strong>Ne jamais avaler.</strong> <code>catch (Exception e) {}</code> vide est le pire anti-pattern Java : l'erreur disparaît sans trace. Au minimum, logguer ; idéalement, traiter ou propager.</li>
+    <li><strong>Envelopper avec la cause.</strong> Pour traduire une exception technique en exception métier, passe l'originale en cause : <code>throw new ConfigException("config illisible", e);</code> — la stack trace complète est préservée (« caused by »).</li>
+    <li><strong>Échouer tôt.</strong> Valide les arguments à l'entrée : <code>Objects.requireNonNull(client, "client")</code>, <code>IllegalArgumentException</code> pour les valeurs invalides. Un crash immédiat et clair vaut mieux qu'un état corrompu silencieux.</li>
+    <li><strong>Les exceptions pour l'exceptionnel.</strong> Pas de contrôle de flux par exception : « l'élément n'existe pas » est un cas normal → <code>Optional</code>, pas une exception.</li>
+    <li><strong>Lire une stack trace de bas en haut :</strong> la ligne « Caused by » la plus profonde est la cause racine ; la première ligne de <em>ton</em> package est l'endroit où chercher.</li>
+  </ul>
+
+  <h2 id="nio">Fichiers : Path &amp; Files</h2>
+  <p>L'API moderne (<code>java.nio.file</code>, dite « NIO ») tient en deux classes : <code>Path</code>
+  représente un chemin, <code>Files</code> porte toutes les opérations statiques. Ignore l'ancienne classe
+  <code>java.io.File</code> que tu croiseras dans le vieux code :</p>
+
+  <pre><code><span class="k">import</span> java.nio.file.*;
+
+<span class="h">Path</span> p = Path.of(<span class="o">"data"</span>, <span class="o">"rapport.txt"</span>);    <span class="c">// data/rapport.txt — séparateur géré</span>
+
+<span class="c">// Lecture / écriture simples (petits fichiers, en mémoire)</span>
+<span class="h">String</span> contenu = Files.readString(p);
+<span class="h">List</span>&lt;String&gt; lignes = Files.readAllLines(p);
+Files.writeString(p, <span class="o">"bonjour\n"</span>);                          <span class="c">// crée ou écrase</span>
+Files.writeString(p, <span class="o">"suite\n"</span>, StandardOpenOption.APPEND); <span class="c">// ajoute</span>
+
+<span class="c">// Gros fichiers : en flux, ligne à ligne (stream + try-with-resources)</span>
+<span class="k">try</span> (<span class="h">Stream</span>&lt;String&gt; s = Files.lines(p)) {
+    <span class="k">long</span> erreurs = s.filter(l -&gt; l.contains(<span class="o">"ERROR"</span>)).count();
+}
+
+<span class="c">// Manipulation</span>
+Files.exists(p);
+Files.createDirectories(p.getParent());     <span class="c">// mkdir -p</span>
+Files.copy(p, cible, StandardCopyOption.REPLACE_EXISTING);
+Files.delete(p);                            <span class="c">// lance si absent ; deleteIfExists sinon</span>
+
+<span class="c">// Parcourir un dossier récursivement</span>
+<span class="k">try</span> (<span class="k">var</span> arbo = Files.walk(Path.of(<span class="o">"src"</span>))) {
+    arbo.filter(f -&gt; f.toString().endsWith(<span class="o">".java"</span>)).forEach(System.out::println);
+}</code></pre>
+
+  <p>Presque toutes ces méthodes lancent <code>IOException</code> — checked. C'est le thème entier qui se
+  referme : les I/O sont <em>le</em> domaine où l'échec est un cas normal, et l'API te force à le
+  regarder en face.</p>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Checked = échec attendu, le compilateur force la décision ; unchecked =
+    bug. try-with-resources pour toute ressource, systématiquement. Jamais de catch vide ; envelopper avec
+    la cause. <code>Path.of</code> + <code>Files.*</code> pour les fichiers ; <code>Files.lines</code> en
+    flux pour les gros volumes.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Travaille dans un dossier jetable — les exercices créent de vrais fichiers.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Checked ou unchecked ?</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Pour chaque situation, choisis : checked, unchecked, ou pas d'exception du tout.
+      (a) L'utilisateur demande un identifiant absent de la base. (b) Un paramètre de méthode reçoit -1
+      alors que le contrat exige un positif. (c) Le serveur SMTP ne répond pas. (d) Un tableau est indexé
+      à <code>length</code>. (e) Le parsing d'une saisie utilisateur échoue.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <ul>
+          <li><strong>(a)</strong> Pas d'exception : cas normal → <code>Optional&lt;T&gt;</code> en retour.</li>
+          <li><strong>(b)</strong> Unchecked (<code>IllegalArgumentException</code>) : c'est un bug de l'appelant, à corriger, pas à attraper.</li>
+          <li><strong>(c)</strong> Checked (ou unchecked métier documentée) : échec du monde extérieur, l'appelant doit décider (retry, message, fallback).</li>
+          <li><strong>(d)</strong> Unchecked (<code>ArrayIndexOutOfBoundsException</code>) : bug pur.</li>
+          <li><strong>(e)</strong> Cas frontière : <code>NumberFormatException</code> est unchecked mais on l'attrape localement — ou mieux, on valide avant. Une saisie invalide est un cas <em>attendu</em>.</li>
+        </ul>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Observer finally et l'ordre des catch</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Dans JShell : écris un try qui divise par zéro, avec un catch <code>ArithmeticException</code>,
+      un catch <code>RuntimeException</code> et un <code>finally</code> — chacun affichant sa présence.
+      Prédis l'ordre d'affichage. Puis inverse les deux catch : que dit le compilateur ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">try</span> {
+    <span class="k">int</span> x = 1 / 0;
+} <span class="k">catch</span> (<span class="h">ArithmeticException</span> e) {
+    System.out.println(<span class="o">"arithmetique"</span>);      <span class="c">// 1er affiché : le PREMIER catch compatible gagne</span>
+} <span class="k">catch</span> (<span class="h">RuntimeException</span> e) {
+    System.out.println(<span class="o">"runtime"</span>);           <span class="c">// jamais atteint ici</span>
+} <span class="k">finally</span> {
+    System.out.println(<span class="o">"finally"</span>);           <span class="c">// 2e affiché : toujours exécuté</span>
+}</code></pre>
+        <p>En inversant : <code>catch (RuntimeException)</code> avant <code>catch (ArithmeticException)</code>
+        ne compile pas — « exception has already been caught ». Le compilateur impose l'ordre du
+        spécifique au général, car le premier catch compatible absorbe tout.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">grep en Java</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris un programme <code>Grep</code> : <code>java Grep.java motif fichier.txt</code> affiche les
+      lignes contenant le motif, préfixées de leur numéro. Contraintes : <code>Files.lines</code> dans un
+      try-with-resources, et un message d'erreur propre (pas une stack trace) si le fichier n'existe pas.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">import</span> java.nio.file.*;
+<span class="k">import</span> java.io.IOException;
+
+<span class="k">public class</span> <span class="h">Grep</span> {
+    <span class="k">public static void</span> main(<span class="h">String</span>[] args) {
+        <span class="h">String</span> motif = args[0];
+        <span class="h">Path</span> fichier = Path.of(args[1]);
+        <span class="k">int</span>[] num = {0};                        <span class="c">// astuce : tableau pour muter depuis la lambda</span>
+        <span class="k">try</span> (<span class="k">var</span> lignes = Files.lines(fichier)) {
+            lignes.forEach(l -&gt; {
+                num[0]++;
+                <span class="k">if</span> (l.contains(motif)) System.out.println(num[0] + <span class="o">": "</span> + l);
+            });
+        } <span class="k">catch</span> (<span class="h">IOException</span> e) {
+            System.err.println(<span class="o">"impossible de lire "</span> + fichier + <span class="o">" : "</span> + e.getMessage());
+            System.exit(1);
+        }
+    }
+}</code></pre>
+        <p>Le compteur en tableau contourne la règle « effectively final » — signal qu'une boucle
+        <code>for</code> sur <code>Files.readAllLines</code> serait ici aussi légitime. Remarque le duo :
+        try-with-resources <em>et</em> catch sur le même try, c'est permis.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Prouver la fermeture automatique</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée ta propre classe <code>Ressource implements AutoCloseable</code> dont le constructeur et
+      <code>close()</code> affichent un message. Ouvre-en deux dans un try-with-resources, lance une
+      exception au milieu du bloc, et observe : les deux sont-elles fermées ? Dans quel ordre ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">class</span> <span class="h">Ressource</span> <span class="k">implements</span> <span class="h">AutoCloseable</span> {
+    <span class="k">private final</span> <span class="h">String</span> nom;
+    Ressource(<span class="h">String</span> nom) { <span class="k">this</span>.nom = nom; System.out.println(<span class="o">"ouvre "</span> + nom); }
+    <span class="k">@Override public void</span> close() { System.out.println(<span class="o">"ferme "</span> + nom); }
+}
+
+<span class="k">try</span> (<span class="k">var</span> a = <span class="k">new</span> Ressource(<span class="o">"A"</span>); <span class="k">var</span> b = <span class="k">new</span> Ressource(<span class="o">"B"</span>)) {
+    <span class="k">throw new</span> RuntimeException(<span class="o">"boum"</span>);
+}
+<span class="c">// Affiche : ouvre A, ouvre B, ferme B, ferme A — puis l'exception se propage.</span></code></pre>
+        <p>Fermeture garantie, en ordre <strong>inverse</strong> d'ouverture (B dépend peut-être de A).
+        C'est ce déterminisme qui rend le try-with-resources non négociable pour les ressources.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Chaîne de causes</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris trois couches : <code>lireFichier()</code> qui lance <code>IOException</code> (fichier
+      inexistant), <code>chargerConfig()</code> qui l'attrape et lance
+      <code>ConfigException("config illisible", e)</code> (ta classe, unchecked), et un <code>main</code>
+      qui laisse tout remonter. Lis la stack trace : où est le « Caused by » ? Quelle ligne incriminer ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">class</span> <span class="h">ConfigException</span> <span class="k">extends</span> <span class="h">RuntimeException</span> {
+    ConfigException(<span class="h">String</span> msg, <span class="h">Throwable</span> cause) { <span class="k">super</span>(msg, cause); }
+}
+
+<span class="k">static</span> <span class="h">String</span> lireFichier() <span class="k">throws</span> <span class="h">IOException</span> {
+    <span class="k">return</span> Files.readString(Path.of(<span class="o">"inexistant.conf"</span>));
+}
+<span class="k">static</span> <span class="h">String</span> chargerConfig() {
+    <span class="k">try</span> { <span class="k">return</span> lireFichier(); }
+    <span class="k">catch</span> (<span class="h">IOException</span> e) { <span class="k">throw new</span> ConfigException(<span class="o">"config illisible"</span>, e); }
+}</code></pre>
+        <pre><code><span class="o">Exception in thread "main" ConfigException: config illisible</span>
+    at Demo.chargerConfig(Demo.java:12)      <span class="c">← où on a ENVELOPPÉ</span>
+    at Demo.main(Demo.java:16)
+<span class="o">Caused by: java.nio.file.NoSuchFileException: inexistant.conf</span>   <span class="c">← la CAUSE RACINE</span>
+    at ...
+    at Demo.lireFichier(Demo.java:8)         <span class="c">← la vraie origine</span></code></pre>
+        <p>Toujours lire du bas : le dernier « Caused by » est la cause racine ; la première ligne de ton
+        code sous celle-ci est le point de départ du debug. Sans le paramètre <code>cause</code>, cette
+        moitié basse aurait disparu — d'où la règle « envelopper avec la cause ».</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="05-lambdas-streams.html"><span class="dir">← Thème précédent</span><span class="lbl">05 · Lambdas, Streams &amp; Optional</span></a>
+    <a class="next" href="07-concurrence-ecosysteme.html"><span class="dir">Thème suivant →</span><span class="lbl">07 · Concurrence &amp; écosystème pro</span></a>
+  </div>
+
+</div>
+</body>
+</html>

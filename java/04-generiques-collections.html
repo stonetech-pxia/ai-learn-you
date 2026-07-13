@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Génériques &amp; collections — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 04 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 04</span>
+    <h1>Génériques &amp; collections</h1>
+    <p class="lead">Le Collections Framework est l'API que tu utiliseras le plus, tous projets confondus.
+    Trois interfaces à connaître par cœur — <code>List</code>, <code>Set</code>, <code>Map</code> — et le
+    contrat <code>equals</code>/<code>hashCode</code> qui fait tout tenir.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#panorama">List, Set, Map</a></li>
+      <li><a href="#implems">Choisir son implémentation</a></li>
+      <li><a href="#immutables">Collections immuables</a></li>
+      <li><a href="#contrat">Le contrat equals / hashCode</a></li>
+      <li><a href="#generiques">Génériques &amp; erasure</a></li>
+      <li><a href="#wildcards">Wildcards &amp; PECS</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="panorama">Les trois interfaces reines</h2>
+  <p>Comme toujours en Java, on déclare ses variables avec l'<strong>interface</strong>
+  (<code>List</code>) et on instancie une <strong>implémentation</strong> (<code>ArrayList</code>) :</p>
+
+  <pre><code><span class="h">List</span>&lt;String&gt; noms = <span class="k">new</span> ArrayList&lt;&gt;();     <span class="c">// &lt;&gt; "diamant" : type inféré à droite</span>
+noms.add(<span class="o">"Ada"</span>);
+noms.add(<span class="o">"Linus"</span>);
+noms.get(0);                                <span class="c">// "Ada" — accès par index</span>
+noms.size();                                <span class="c">// 2</span>
+noms.contains(<span class="o">"Ada"</span>);                       <span class="c">// true</span>
+
+<span class="h">Set</span>&lt;String&gt; tags = <span class="k">new</span> HashSet&lt;&gt;();        <span class="c">// pas de doublons, pas d'ordre</span>
+tags.add(<span class="o">"java"</span>); tags.add(<span class="o">"java"</span>);
+tags.size();                                <span class="c">// 1</span>
+
+<span class="h">Map</span>&lt;String, Integer&gt; stock = <span class="k">new</span> HashMap&lt;&gt;();  <span class="c">// clé → valeur</span>
+stock.put(<span class="o">"pommes"</span>, 3);
+stock.get(<span class="o">"pommes"</span>);                        <span class="c">// 3 (null si absent — cf. thème 02 !)</span>
+stock.getOrDefault(<span class="o">"poires"</span>, 0);            <span class="c">// 0</span>
+stock.merge(<span class="o">"pommes"</span>, 1, Integer::sum);     <span class="c">// incrément idiomatique → 4</span>
+
+<span class="c">// Itération d'une Map</span>
+<span class="k">for</span> (<span class="k">var</span> entree : stock.entrySet()) {
+    System.out.println(entree.getKey() + <span class="o">" = "</span> + entree.getValue());
+}</code></pre>
+
+  <div class="note">
+    <strong>Pas de sucre syntaxique.</strong> Ni littéraux (<code>[1, 2]</code>, <code>{"a": 1}</code>) ni
+    opérateur d'indexation (<code>map["a"]</code>) : tout passe par des méthodes. Les fabriques
+    <code>List.of(...)</code>, <code>Map.of(...)</code> compensent en partie (voir plus bas).
+  </div>
+
+  <h2 id="implems">Choisir son implémentation</h2>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Interface</th><th>Implémentation par défaut</th><th>Alternatives &amp; quand</th></tr></thead>
+    <tbody>
+      <tr><td><code>List</code></td><td><code>ArrayList</code> — tableau redimensionnable, accès O(1)</td><td><code>LinkedList</code> : presque jamais justifiée en pratique</td></tr>
+      <tr><td><code>Set</code></td><td><code>HashSet</code> — O(1), ordre imprévisible</td><td><code>LinkedHashSet</code> : garde l'ordre d'insertion · <code>TreeSet</code> : trié, O(log n)</td></tr>
+      <tr><td><code>Map</code></td><td><code>HashMap</code> — O(1), ordre imprévisible</td><td><code>LinkedHashMap</code> : ordre d'insertion · <code>TreeMap</code> : clés triées</td></tr>
+      <tr><td><code>Deque</code></td><td><code>ArrayDeque</code> — pile et file efficaces</td><td>Remplace <code>Stack</code> (obsolète)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Règle simple : <code>ArrayList</code>, <code>HashMap</code>, <code>HashSet</code> couvrent 95&nbsp;%
+  des besoins. Ne dévie que pour une raison précise (ordre, tri, concurrence — thème 07).</p>
+
+  <p>Pour trier, deux outils : <code>Comparable</code> (l'ordre <em>naturel</em> du type, méthode
+  <code>compareTo</code>) et <code>Comparator</code> (un ordre <em>externe</em>, composable) :</p>
+
+  <pre><code>noms.sort(Comparator.naturalOrder());                <span class="c">// ordre alphabétique</span>
+personnes.sort(Comparator.comparing(Personne::nom)   <span class="c">// par nom...</span>
+        .thenComparing(Personne::age)                 <span class="c">// ...puis par âge</span>
+        .reversed());                                 <span class="c">// ...le tout inversé</span></code></pre>
+
+  <h2 id="immutables">Collections immuables : le réflexe moderne</h2>
+  <p>Depuis Java 9, les fabriques <code>of()</code> créent des collections <strong>immuables</strong> —
+  parfaites pour les constantes, les valeurs de retour et les paramètres :</p>
+
+  <pre><code><span class="h">List</span>&lt;String&gt; jours = List.of(<span class="o">"sam"</span>, <span class="o">"dim"</span>);
+<span class="h">Map</span>&lt;String, Integer&gt; bornes = Map.of(<span class="o">"min"</span>, 0, <span class="o">"max"</span>, 100);
+
+jours.add(<span class="o">"lun"</span>);        <span class="c">// UnsupportedOperationException au runtime !</span>
+
+<span class="c">// Copie immuable d'une collection existante</span>
+<span class="h">List</span>&lt;String&gt; fige = List.copyOf(noms);</code></pre>
+
+  <div class="warn">
+    <strong>Immuable ≠ final.</strong> <code>final List&lt;String&gt; l = new ArrayList&lt;&gt;()</code>
+    empêche de <em>réaffecter</em> <code>l</code>, pas de faire <code>l.add(...)</code>. Pour interdire la
+    modification du contenu, il faut une collection immuable (<code>List.of</code>,
+    <code>List.copyOf</code>). Attention aussi : <code>List.of</code> refuse les éléments <code>null</code>.
+  </div>
+
+  <h2 id="contrat">Le contrat equals / hashCode</h2>
+  <p><code>HashMap</code> et <code>HashSet</code> localisent un élément par son <strong>hash</strong> puis
+  confirment par <code>equals</code>. D'où le contrat, à respecter à la lettre : <strong>si
+  <code>a.equals(b)</code>, alors <code>a.hashCode() == b.hashCode()</code></strong>. Le violer rend les
+  collections hash inutilisables :</p>
+
+  <pre><code><span class="c">// Classe qui redéfinit equals SANS hashCode : bug garanti</span>
+<span class="k">class</span> <span class="h">Cle</span> {
+    <span class="k">final</span> <span class="h">String</span> valeur;
+    Cle(<span class="h">String</span> v) { valeur = v; }
+    <span class="k">@Override public boolean</span> equals(<span class="h">Object</span> o) {
+        <span class="k">return</span> o <span class="k">instanceof</span> <span class="h">Cle</span> c &amp;&amp; valeur.equals(c.valeur);
+    }
+    <span class="c">// hashCode() hérité d'Object : basé sur l'adresse mémoire !</span>
+}
+
+<span class="k">var</span> set = <span class="k">new</span> HashSet&lt;Cle&gt;();
+set.add(<span class="k">new</span> Cle(<span class="o">"a"</span>));
+set.contains(<span class="k">new</span> Cle(<span class="o">"a"</span>));   <span class="c">// false !! hashs différents → mauvais seau → jamais comparé</span></code></pre>
+
+  <p>Les deux se redéfinissent <strong>toujours ensemble</strong>, avec les aides de la classe
+  <code>Objects</code> :</p>
+
+  <pre><code><span class="k">@Override public boolean</span> equals(<span class="h">Object</span> o) {
+    <span class="k">return</span> o <span class="k">instanceof</span> <span class="h">Cle</span> c &amp;&amp; Objects.equals(valeur, c.valeur);
+}
+<span class="k">@Override public int</span> hashCode() {
+    <span class="k">return</span> Objects.hash(valeur);
+}</code></pre>
+
+  <div class="tip">
+    <strong>Ou mieux : n'écris jamais ce code.</strong> Un <strong>record</strong> génère
+    <code>equals</code> et <code>hashCode</code> corrects et cohérents. Si ta classe sert de clé de
+    <code>Map</code> ou d'élément de <code>Set</code>, c'est presque toujours un record qui s'ignore.
+  </div>
+
+  <h2 id="generiques">Génériques : paramétrer les types</h2>
+  <p>Les génériques Java ressemblent à ceux de TypeScript ou C# : <code>List&lt;String&gt;</code> est une
+  liste qui n'accepte et ne rend que des <code>String</code>, vérifiée à la compilation. Écrire sa propre
+  classe ou méthode générique :</p>
+
+  <pre><code><span class="c">// Classe générique</span>
+<span class="k">public record</span> <span class="h">Paire</span>&lt;A, B&gt;(A premier, B second) {}
+<span class="k">var</span> p = <span class="k">new</span> Paire&lt;&gt;(<span class="o">"age"</span>, 42);      <span class="c">// Paire&lt;String, Integer&gt; inféré</span>
+
+<span class="c">// Méthode générique : le paramètre de type se déclare AVANT le retour</span>
+<span class="k">public static</span> &lt;T&gt; T premier(<span class="h">List</span>&lt;T&gt; liste) {
+    <span class="k">return</span> liste.get(0);
+}
+
+<span class="c">// Borne : T doit être comparable à lui-même</span>
+<span class="k">public static</span> &lt;T <span class="k">extends</span> <span class="h">Comparable</span>&lt;T&gt;&gt; T max(<span class="h">List</span>&lt;T&gt; liste) { ... }</code></pre>
+
+  <p>Particularité cruciale héritée de l'histoire : l'<strong>erasure</strong>. Les types génériques
+  n'existent qu'à la compilation ; au runtime, une <code>List&lt;String&gt;</code> et une
+  <code>List&lt;Integer&gt;</code> sont la même classe <code>List</code>. Conséquences :</p>
+
+  <ul>
+    <li><code>new T()</code>, <code>new T[]</code> et <code>obj instanceof List&lt;String&gt;</code> sont impossibles.</li>
+    <li>Les primitives sont interdites en paramètre de type : <code>List&lt;int&gt;</code> ne compile pas, d'où <code>List&lt;Integer&gt;</code> et l'autoboxing.</li>
+    <li>Ne mélange jamais types « raw » (<code>List</code> sans <code>&lt;&gt;</code>, legacy) et génériques : tu perds toutes les garanties.</li>
+  </ul>
+
+  <h2 id="wildcards">Wildcards : produire et consommer</h2>
+  <p>Subtilité de variance : une <code>List&lt;Chien&gt;</code> n'<strong>est pas</strong> une
+  <code>List&lt;Animal&gt;</code> (sinon on pourrait y ajouter un chat). Les <strong>wildcards</strong>
+  expriment la variance au cas par cas, résumées par le mnémonique <strong>PECS</strong> —
+  <em>Producer Extends, Consumer Super</em> :</p>
+
+  <pre><code><span class="c">// PRODUCER : je LIS des animaux depuis la source → extends</span>
+<span class="k">double</span> poidsTotal(<span class="h">List</span>&lt;? <span class="k">extends</span> <span class="h">Animal</span>&gt; animaux) {
+    <span class="c">// accepte List&lt;Chien&gt;, List&lt;Chat&gt;, List&lt;Animal&gt;...</span>
+    <span class="c">// on peut lire (get → Animal), pas ajouter</span>
+}
+
+<span class="c">// CONSUMER : j'ÉCRIS des chiens dans la destination → super</span>
+<span class="k">void</span> remplirDeChiens(<span class="h">List</span>&lt;? <span class="k">super</span> <span class="h">Chien</span>&gt; dest) {
+    dest.add(<span class="k">new</span> Chien());   <span class="c">// accepte List&lt;Chien&gt;, List&lt;Animal&gt;, List&lt;Object&gt;</span>
+}</code></pre>
+
+  <p>En pratique : tu <em>liras</em> souvent des wildcards dans les signatures de la bibliothèque standard,
+  tu en <em>écriras</em> rarement. Retiens surtout pourquoi <code>List&lt;Chien&gt;</code> ne se donne pas
+  là où on attend <code>List&lt;Animal&gt;</code> — et que <code>? extends</code> débloque la situation en
+  lecture.</p>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Déclare l'interface, instancie l'implémentation :
+    <code>List/ArrayList</code>, <code>Map/HashMap</code>, <code>Set/HashSet</code>. <code>List.of</code>
+    pour l'immuable. equals et hashCode vivent et meurent ensemble — ou mieux, record. Les génériques sont
+    effacés au runtime. PECS pour lire les signatures à wildcards.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>JShell suffit pour tout — <code>import java.util.*;</code> y est déjà fait.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Compter les occurrences</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>À partir de <code>List.of("a", "b", "a", "c", "b", "a")</code>, construis une
+      <code>Map&lt;String, Integer&gt;</code> des occurrences (<code>{a=3, b=2, c=1}</code>) avec une simple
+      boucle et <code>merge</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> mots = List.of(<span class="o">"a"</span>, <span class="o">"b"</span>, <span class="o">"a"</span>, <span class="o">"c"</span>, <span class="o">"b"</span>, <span class="o">"a"</span>);
+<span class="k">var</span> comptes = <span class="k">new</span> HashMap&lt;String, Integer&gt;();
+<span class="k">for</span> (<span class="h">String</span> mot : mots) {
+    comptes.merge(mot, 1, Integer::sum);   <span class="c">// absent → 1, présent → somme</span>
+}
+<span class="c">// {a=3, b=2, c=1}</span></code></pre>
+        <p><code>merge(cle, valeurInitiale, fusion)</code> est l'idiome consacré pour les compteurs et
+        accumulateurs — plus propre que le trio get/test/put. Au thème 05, on le refera en une ligne de
+        stream.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Dédupliquer en gardant l'ordre</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Tu reçois une <code>List&lt;String&gt;</code> avec des doublons. Produis une liste sans doublons
+      qui <em>préserve l'ordre de première apparition</em>. Quelle implémentation de <code>Set</code>
+      choisis-tu et pourquoi ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> avecDoublons = List.of(<span class="o">"c"</span>, <span class="o">"a"</span>, <span class="o">"b"</span>, <span class="o">"a"</span>, <span class="o">"c"</span>);
+<span class="k">var</span> uniques = <span class="k">new</span> ArrayList&lt;&gt;(<span class="k">new</span> LinkedHashSet&lt;&gt;(avecDoublons));
+<span class="c">// [c, a, b] — ordre d'insertion préservé</span></code></pre>
+        <p><code>HashSet</code> aurait dédupliqué mais mélangé l'ordre ; <code>TreeSet</code> aurait trié
+        alphabétiquement. <code>LinkedHashSet</code> déduplique <em>et</em> mémorise l'ordre d'insertion.
+        Remarque au passage le constructeur de copie — toutes les collections en ont un.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Casser puis réparer un HashSet</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Reproduis le bug de la section « contrat » : une classe avec <code>equals</code> mais sans
+      <code>hashCode</code>, insérée dans un <code>HashSet</code>, introuvable via un objet égal. Vérifie
+      le bug, puis répare en ajoutant <code>hashCode</code>, puis compare avec la version record.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>jshell&gt; <span class="k">class</span> <span class="h">Cle</span> {
+   ...&gt;   <span class="k">final</span> <span class="h">String</span> v;
+   ...&gt;   Cle(<span class="h">String</span> v) { <span class="k">this</span>.v = v; }
+   ...&gt;   <span class="k">public boolean</span> equals(<span class="h">Object</span> o) { <span class="k">return</span> o <span class="k">instanceof</span> <span class="h">Cle</span> c &amp;&amp; v.equals(c.v); }
+   ...&gt; }
+jshell&gt; <span class="k">var</span> s = <span class="k">new</span> HashSet&lt;Cle&gt;(); s.add(<span class="k">new</span> Cle(<span class="o">"a"</span>));
+jshell&gt; s.contains(<span class="k">new</span> Cle(<span class="o">"a"</span>))
+<span class="o">false</span>          <span class="c">// le bug : hash d'Object ≠ selon l'instance</span>
+
+<span class="c">// Réparation : ajouter dans Cle</span>
+<span class="k">public int</span> hashCode() { <span class="k">return</span> Objects.hash(v); }
+<span class="c">// → contains redonne true</span>
+
+<span class="c">// Version zéro-effort, correcte par construction :</span>
+jshell&gt; <span class="k">record</span> <span class="h">Cle2</span>(<span class="h">String</span> v) {}
+jshell&gt; <span class="k">var</span> s2 = <span class="k">new</span> HashSet&lt;Cle2&gt;(); s2.add(<span class="k">new</span> Cle2(<span class="o">"a"</span>));
+jshell&gt; s2.contains(<span class="k">new</span> Cle2(<span class="o">"a"</span>))
+<span class="o">true</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Écrire une méthode générique</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris une méthode générique <code>&lt;T&gt; List&lt;T&gt; intercaler(List&lt;T&gt; liste, T separateur)</code>
+      qui insère <code>separateur</code> entre chaque élément : <code>intercaler(List.of(1, 2, 3), 0)</code>
+      → <code>[1, 0, 2, 0, 3]</code>. Elle doit fonctionner pour n'importe quel type.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">static</span> &lt;T&gt; <span class="h">List</span>&lt;T&gt; intercaler(<span class="h">List</span>&lt;T&gt; liste, T separateur) {
+    <span class="k">var</span> resultat = <span class="k">new</span> ArrayList&lt;T&gt;();
+    <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; liste.size(); i++) {
+        <span class="k">if</span> (i &gt; 0) resultat.add(separateur);
+        resultat.add(liste.get(i));
+    }
+    <span class="k">return</span> resultat;
+}
+
+intercaler(List.of(1, 2, 3), 0)          <span class="c">// [1, 0, 2, 0, 3]</span>
+intercaler(List.of(<span class="o">"a"</span>, <span class="o">"b"</span>), <span class="o">"|"</span>)      <span class="c">// [a, |, b]</span></code></pre>
+        <p>Le <code>&lt;T&gt;</code> avant le type de retour déclare le paramètre de type de la méthode ;
+        le compilateur l'infère à l'appel. Note qu'on retourne une liste <em>neuve</em> plutôt que de
+        modifier l'argument — d'autant que <code>List.of(...)</code> est immuable.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Prouver PECS par l'erreur</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Dans JShell : crée <code>class Animal {}</code> et <code>class Chien extends Animal {}</code>.
+      (a) Vérifie que <code>List&lt;Animal&gt; l = new ArrayList&lt;Chien&gt;()</code> ne compile pas et
+      explique le danger évité. (b) Écris une méthode <code>copier(List&lt;? extends Animal&gt; src,
+      List&lt;? super Chien&gt; dst)</code> qui copie des chiens de l'une vers l'autre, et montre les
+      combinaisons acceptées.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// (a) Si c'était permis :</span>
+<span class="h">List</span>&lt;Animal&gt; l = <span class="k">new</span> ArrayList&lt;Chien&gt;();   <span class="c">// (interdit)</span>
+l.add(<span class="k">new</span> Chat());     <span class="c">// ...on mettrait un Chat dans une liste de Chiens !</span>
+<span class="c">// Le refus de compilation protège l'intégrité de la liste d'origine.</span>
+
+<span class="c">// (b)</span>
+<span class="k">static void</span> copier(<span class="h">List</span>&lt;? <span class="k">extends</span> <span class="h">Chien</span>&gt; src, <span class="h">List</span>&lt;? <span class="k">super</span> <span class="h">Chien</span>&gt; dst) {
+    <span class="k">for</span> (<span class="h">Chien</span> c : src) dst.add(c);    <span class="c">// lecture depuis extends, écriture vers super</span>
+}
+
+<span class="k">var</span> chiens = <span class="k">new</span> ArrayList&lt;Chien&gt;();
+<span class="k">var</span> animaux = <span class="k">new</span> ArrayList&lt;Animal&gt;();
+copier(chiens, animaux);    <span class="c">// OK : src produit des Chiens, dst consomme des Chiens</span>
+copier(chiens, chiens);     <span class="c">// OK aussi</span>
+<span class="c">// copier(animaux, chiens); // refusé : une List&lt;Animal&gt; ne "produit" pas que des Chiens</span></code></pre>
+        <p>Producer Extends (on ne fait que lire depuis <code>src</code>), Consumer Super (on ne fait
+        qu'écrire dans <code>dst</code>). C'est exactement la signature de
+        <code>Collections.copy</code>.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="03-poo-a-la-java.html"><span class="dir">← Thème précédent</span><span class="lbl">03 · La POO à la sauce Java</span></a>
+    <a class="next" href="05-lambdas-streams.html"><span class="dir">Thème suivant →</span><span class="lbl">05 · Lambdas, Streams &amp; Optional</span></a>
+  </div>
+
+</div>
+</body>
+</html>

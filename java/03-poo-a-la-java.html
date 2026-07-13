@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · La POO à la sauce Java — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 03 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 03</span>
+    <h1>La POO à la sauce Java</h1>
+    <p class="lead">Tu connais la POO — ce thème couvre la <em>dialecte</em> Java : interfaces comme
+    contrats centraux, records pour les données, enums surpuissants, sealed classes. Le Java moderne est
+    bien moins verbeux que sa réputation.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#classes">Classes &amp; visibilité</a></li>
+      <li><a href="#interfaces">Interfaces d'abord</a></li>
+      <li><a href="#heritage">Héritage &amp; polymorphisme</a></li>
+      <li><a href="#records">Records : les données sans cérémonie</a></li>
+      <li><a href="#enums">Enums : des objets à part entière</a></li>
+      <li><a href="#sealed">Sealed classes &amp; pattern matching</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="classes">Classes, constructeurs, visibilité</h2>
+  <p>L'anatomie d'une classe Java classique, annotée pour un œil neuf :</p>
+
+  <pre><code><span class="k">public class</span> <span class="h">CompteBancaire</span> {
+    <span class="c">// Champs : private par défaut dans une bonne conception</span>
+    <span class="k">private final</span> <span class="h">String</span> iban;       <span class="c">// final = assigné une fois, jamais modifié</span>
+    <span class="k">private</span> <span class="k">long</span> soldeCentimes;
+
+    <span class="c">// Constructeur : même nom que la classe, pas de type de retour</span>
+    <span class="k">public</span> CompteBancaire(<span class="h">String</span> iban, <span class="k">long</span> soldeInitial) {
+        <span class="k">this</span>.iban = iban;             <span class="c">// this désambiguïse champ / paramètre</span>
+        <span class="k">this</span>.soldeCentimes = soldeInitial;
+    }
+
+    <span class="k">public void</span> deposer(<span class="k">long</span> centimes) {
+        <span class="k">if</span> (centimes &lt;= 0) <span class="k">throw new</span> IllegalArgumentException(<span class="o">"montant &lt;= 0"</span>);
+        soldeCentimes += centimes;
+    }
+
+    <span class="k">public long</span> solde() { <span class="k">return</span> soldeCentimes; }
+}
+
+<span class="c">// Instanciation : toujours via new</span>
+<span class="k">var</span> compte = <span class="k">new</span> CompteBancaire(<span class="o">"FR76..."</span>, 10_000);</code></pre>
+
+  <p>Les quatre niveaux de visibilité, du plus fermé au plus ouvert :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Modificateur</th><th>Visible depuis</th><th>Usage typique</th></tr></thead>
+    <tbody>
+      <tr><td><code>private</code></td><td>La classe seulement</td><td>Champs, méthodes internes — le défaut à viser</td></tr>
+      <tr><td><em>(rien)</em></td><td>Le même package (« package-private »)</td><td>Classes utilitaires internes à un module</td></tr>
+      <tr><td><code>protected</code></td><td>Package + sous-classes</td><td>Points d'extension pour l'héritage</td></tr>
+      <tr><td><code>public</code></td><td>Partout</td><td>L'API que tu exposes</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Le mot-clé <code>static</code> attache un membre à la <em>classe</em> plutôt qu'aux instances :
+  <code>Math.max(a, b)</code>, <code>Integer.parseInt(s)</code>, les constantes
+  (<code>static final int MAX = 100;</code>) et les fabriques (<code>List.of(...)</code>) sont statiques.</p>
+
+  <div class="note">
+    <strong>Getters/setters : d'où vient cette manie ?</strong> Java n'a pas de propriétés à la C#/Python.
+    La convention JavaBeans (<code>getX()</code>/<code>setX()</code>) permet aux frameworks d'accéder aux
+    champs par réflexion. Pour tes propres classes, n'écris un accesseur que s'il sert — et pour les
+    porteurs de données, utilise un <strong>record</strong> (plus bas) qui les génère.
+  </div>
+
+  <h2 id="interfaces">Interfaces : le vrai pivot du design Java</h2>
+  <p>Une interface déclare un contrat sans (ou presque sans) implémentation. C'est l'outil central du
+  découplage en Java — on programme <em>contre des interfaces</em>, on injecte des implémentations :</p>
+
+  <pre><code><span class="k">public interface</span> <span class="h">Notificateur</span> {
+    <span class="k">void</span> envoyer(<span class="h">String</span> destinataire, <span class="h">String</span> message);   <span class="c">// implicitement public abstract</span>
+
+    <span class="c">// Depuis Java 8, une interface peut fournir une implémentation par défaut</span>
+    <span class="k">default void</span> envoyerATous(<span class="h">List</span>&lt;String&gt; dests, <span class="h">String</span> msg) {
+        dests.forEach(d -&gt; envoyer(d, msg));
+    }
+}
+
+<span class="k">public class</span> <span class="h">NotificateurEmail</span> <span class="k">implements</span> <span class="h">Notificateur</span> {
+    <span class="k">@Override</span>                       <span class="c">// annotation : le compilateur vérifie la signature</span>
+    <span class="k">public void</span> envoyer(<span class="h">String</span> dest, <span class="h">String</span> msg) { <span class="c">/* SMTP... */</span> }
+}
+
+<span class="c">// Le code client ne connaît que l'interface</span>
+<span class="h">Notificateur</span> notif = <span class="k">new</span> NotificateurEmail();</code></pre>
+
+  <p>Une classe n'hérite que d'<strong>une</strong> classe, mais implémente <strong>autant d'interfaces
+  qu'elle veut</strong>. C'est le compromis Java face à l'héritage multiple du C++ : la composition de
+  contrats plutôt que la composition d'implémentations.</p>
+
+  <div class="tip">
+    <strong>Mets <code>@Override</code> partout.</strong> Sans elle, une faute de frappe dans la signature
+    crée silencieusement une <em>nouvelle</em> méthode au lieu de redéfinir — le bug le plus sournois de
+    l'héritage. Avec elle, le compilateur t'arrête net.
+  </div>
+
+  <h2 id="heritage">Héritage &amp; polymorphisme</h2>
+  <p>La mécanique est standard (<code>extends</code>, <code>super</code>, dispatch dynamique). Les
+  spécificités Java :</p>
+
+  <pre><code><span class="k">public abstract class</span> <span class="h">Forme</span> {                <span class="c">// abstract : non instanciable</span>
+    <span class="k">public abstract double</span> aire();            <span class="c">// à implémenter par les filles</span>
+    <span class="k">public</span> <span class="h">String</span> decrire() {                 <span class="c">// méthode concrète héritée</span>
+        <span class="k">return</span> <span class="o">"aire = "</span> + aire();            <span class="c">// appelle la version de la sous-classe</span>
+    }
+}
+
+<span class="k">public final class</span> <span class="h">Cercle</span> <span class="k">extends</span> <span class="h">Forme</span> {   <span class="c">// final : personne ne peut en hériter</span>
+    <span class="k">private final double</span> rayon;
+    <span class="k">public</span> Cercle(<span class="k">double</span> rayon) { <span class="k">this</span>.rayon = rayon; }
+    <span class="k">@Override public double</span> aire() { <span class="k">return</span> Math.PI * rayon * rayon; }
+}
+
+<span class="h">Forme</span> f = <span class="k">new</span> Cercle(2);        <span class="c">// polymorphisme : type déclaré ≠ type réel</span>
+f.decrire();                     <span class="c">// "aire = 12.56..." — dispatch dynamique</span></code></pre>
+
+  <ul>
+    <li>Toute classe hérite d'<code>Object</code>, qui fournit <code>toString()</code>, <code>equals()</code>, <code>hashCode()</code> — trois méthodes qu'on redéfinit souvent (thème 04).</li>
+    <li>Toutes les méthodes sont « virtuelles » par défaut (dispatch dynamique), contrairement au C++. <code>final</code> sur une méthode ou une classe interdit la redéfinition.</li>
+    <li><code>instanceof</code> teste le type réel — et depuis Java 16, il caste en même temps : <code>if (f instanceof Cercle c) { c.rayon... }</code></li>
+  </ul>
+
+  <div class="warn">
+    <strong>Le réflexe moderne : composition plutôt qu'héritage.</strong> L'héritage d'implémentation crée
+    un couplage fort et fragile (« fragile base class »). Le Java contemporain hérite peu : il compose des
+    objets et implémente des interfaces. Si tu hésites entre <code>extends</code> et un champ + une
+    interface, choisis le champ.
+  </div>
+
+  <h2 id="records">Records : les données sans cérémonie</h2>
+  <p>Le grief historique contre Java — 40 lignes pour une classe porteuse de trois champs — est mort en
+  2020 avec les <strong>records</strong> (Java 16). Un record est une classe <strong>immuable</strong>
+  dont le constructeur, les accesseurs, <code>equals</code>, <code>hashCode</code> et
+  <code>toString</code> sont générés :</p>
+
+  <pre><code><span class="k">public record</span> <span class="h">Adresse</span>(<span class="h">String</span> rue, <span class="h">String</span> ville, <span class="h">String</span> codePostal) {}
+
+<span class="k">var</span> a = <span class="k">new</span> Adresse(<span class="o">"1 rue de la Paix"</span>, <span class="o">"Paris"</span>, <span class="o">"75002"</span>);
+a.ville()                    <span class="c">// "Paris" — accesseur sans préfixe get</span>
+a.toString()                 <span class="c">// Adresse[rue=1 rue de la Paix, ville=Paris, ...]</span>
+a.equals(<span class="k">new</span> Adresse(<span class="o">"1 rue de la Paix"</span>, <span class="o">"Paris"</span>, <span class="o">"75002"</span>))  <span class="c">// true : égalité par contenu</span>
+
+<span class="c">// Validation dans le "constructeur compact"</span>
+<span class="k">public record</span> <span class="h">Plage</span>(<span class="k">int</span> min, <span class="k">int</span> max) {
+    <span class="k">public</span> Plage {                             <span class="c">// pas de parenthèses : forme compacte</span>
+        <span class="k">if</span> (min &gt; max) <span class="k">throw new</span> IllegalArgumentException(<span class="o">"min &gt; max"</span>);
+    }
+}</code></pre>
+
+  <p>Un record peut avoir des méthodes, implémenter des interfaces et déclarer des méthodes statiques —
+  seuls les champs additionnels d'instance sont interdits. Utilise un record dès qu'une classe est
+  essentiellement « des données nommées » : DTO, clés composites, résultats multiples, coordonnées, config.</p>
+
+  <h2 id="enums">Enums : bien plus que des constantes</h2>
+  <p>Un enum Java est une <em>classe</em> dont les instances sont fixées à la compilation. Contrairement
+  aux enums C ou aux unions de strings TypeScript, il peut porter des champs et des méthodes :</p>
+
+  <pre><code><span class="k">public enum</span> <span class="h">Statut</span> {
+    BROUILLON(<span class="o">"gris"</span>), PUBLIE(<span class="o">"vert"</span>), ARCHIVE(<span class="o">"orange"</span>);
+
+    <span class="k">private final</span> <span class="h">String</span> couleur;             <span class="c">// chaque constante a son état</span>
+    Statut(<span class="h">String</span> couleur) { <span class="k">this</span>.couleur = couleur; }
+    <span class="k">public</span> <span class="h">String</span> couleur() { <span class="k">return</span> couleur; }
+
+    <span class="k">public boolean</span> estVisible() { <span class="k">return this</span> == PUBLIE; }  <span class="c">// == est OK sur les enums</span>
+}
+
+Statut.valueOf(<span class="o">"PUBLIE"</span>)      <span class="c">// String → enum (lance une exception si inconnu)</span>
+Statut.values()                <span class="c">// tableau de toutes les constantes</span>
+<span class="k">switch</span> (statut) {              <span class="c">// le compilateur vérifie l'exhaustivité</span>
+    <span class="k">case</span> BROUILLON -&gt; ...
+    <span class="k">case</span> PUBLIE    -&gt; ...
+    <span class="k">case</span> ARCHIVE   -&gt; ...
+}</code></pre>
+
+  <h2 id="sealed">Sealed classes &amp; pattern matching : les types sommes</h2>
+  <p>Une classe ou interface <code>sealed</code> (Java 17) énumère <strong>exhaustivement</strong> ses
+  implémentations autorisées. Combinée aux records et au switch, elle donne l'équivalent des types
+  algébriques de Rust/Kotlin/F# — le compilateur garantit qu'aucun cas n'est oublié :</p>
+
+  <pre><code><span class="k">public sealed interface</span> <span class="h">Paiement</span> <span class="k">permits</span> <span class="h">Carte</span>, <span class="h">Virement</span>, <span class="h">Especes</span> {}
+<span class="k">public record</span> <span class="h">Carte</span>(<span class="h">String</span> numero) <span class="k">implements</span> <span class="h">Paiement</span> {}
+<span class="k">public record</span> <span class="h">Virement</span>(<span class="h">String</span> iban) <span class="k">implements</span> <span class="h">Paiement</span> {}
+<span class="k">public record</span> <span class="h">Especes</span>() <span class="k">implements</span> <span class="h">Paiement</span> {}
+
+<span class="c">// Switch exhaustif SANS default : si on ajoute un cas au sealed,</span>
+<span class="c">// tous les switch qui l'oublient cessent de compiler. Filet de sécurité énorme.</span>
+<span class="h">String</span> libelle = <span class="k">switch</span> (paiement) {
+    <span class="k">case</span> <span class="h">Carte</span>(<span class="h">String</span> numero) -&gt; <span class="o">"CB •••• "</span> + numero.substring(12);  <span class="c">// déconstruction !</span>
+    <span class="k">case</span> <span class="h">Virement</span> v           -&gt; <span class="o">"Virement depuis "</span> + v.iban();
+    <span class="k">case</span> <span class="h">Especes</span> e            -&gt; <span class="o">"Espèces"</span>;
+};</code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Champs <code>private</code>, exposition minimale, <code>@Override</code>
+    systématique. Interface = contrat central, composition &gt; héritage. Record pour toute classe « porteuse
+    de données ». Enum pour les ensembles fermés de constantes riches. Sealed + records + switch = types
+    sommes vérifiés par le compilateur.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>À faire dans des fichiers <code>.java</code> (plusieurs classes) ou dans JShell avec
+    <code>/edit</code> pour les blocs longs.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Classe vs record</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Écris une classe <code>Livre</code> (titre, auteur, année) à l'ancienne : champs privés final,
+      constructeur, accesseurs, <code>equals</code>/<code>hashCode</code>/<code>toString</code>
+      (fais-les générer par ton IDE ou écris-les avec <code>Objects.equals</code>/<code>Objects.hash</code>).
+      Puis réécris-la en record d'une ligne et vérifie dans JShell que les deux se comportent pareil.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// Version record — tout le boilerplate disparaît :</span>
+<span class="k">public record</span> <span class="h">Livre</span>(<span class="h">String</span> titre, <span class="h">String</span> auteur, <span class="k">int</span> annee) {}
+
+jshell&gt; <span class="k">var</span> l1 = <span class="k">new</span> Livre(<span class="o">"Dune"</span>, <span class="o">"Herbert"</span>, 1965);
+jshell&gt; <span class="k">var</span> l2 = <span class="k">new</span> Livre(<span class="o">"Dune"</span>, <span class="o">"Herbert"</span>, 1965);
+jshell&gt; l1.equals(l2)
+<span class="o">true</span>
+jshell&gt; l1.titre()
+<span class="o">"Dune"</span></code></pre>
+        <p>La version classique fait ~35 lignes pour le même comportement. Retiens l'intention : record =
+        « ceci est de la donnée », classe = « ceci a un comportement et un état encapsulé ».</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Programmer contre une interface</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Définis une interface <code>Stockage</code> avec <code>void sauver(String cle, String valeur)</code>
+      et <code>String lire(String cle)</code>. Écris deux implémentations : <code>StockageMemoire</code>
+      (avec une <code>HashMap</code>) et <code>StockageJournal</code> qui <em>enveloppe</em> un autre
+      <code>Stockage</code> et loggue chaque appel avant de déléguer (pattern décorateur, par composition).</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">interface</span> <span class="h">Stockage</span> {
+    <span class="k">void</span> sauver(<span class="h">String</span> cle, <span class="h">String</span> valeur);
+    <span class="h">String</span> lire(<span class="h">String</span> cle);
+}
+
+<span class="k">class</span> <span class="h">StockageMemoire</span> <span class="k">implements</span> <span class="h">Stockage</span> {
+    <span class="k">private final</span> <span class="h">Map</span>&lt;String, String&gt; data = <span class="k">new</span> HashMap&lt;&gt;();
+    <span class="k">@Override public void</span> sauver(<span class="h">String</span> c, <span class="h">String</span> v) { data.put(c, v); }
+    <span class="k">@Override public</span> <span class="h">String</span> lire(<span class="h">String</span> c) { <span class="k">return</span> data.get(c); }
+}
+
+<span class="k">class</span> <span class="h">StockageJournal</span> <span class="k">implements</span> <span class="h">Stockage</span> {
+    <span class="k">private final</span> <span class="h">Stockage</span> delegue;               <span class="c">// composition, pas extends !</span>
+    StockageJournal(<span class="h">Stockage</span> delegue) { <span class="k">this</span>.delegue = delegue; }
+    <span class="k">@Override public void</span> sauver(<span class="h">String</span> c, <span class="h">String</span> v) {
+        System.out.println(<span class="o">"SAUVE "</span> + c);
+        delegue.sauver(c, v);
+    }
+    <span class="k">@Override public</span> <span class="h">String</span> lire(<span class="h">String</span> c) {
+        System.out.println(<span class="o">"LIT "</span> + c);
+        <span class="k">return</span> delegue.lire(c);
+    }
+}
+
+<span class="h">Stockage</span> s = <span class="k">new</span> StockageJournal(<span class="k">new</span> StockageMemoire());</code></pre>
+        <p>Le décorateur fonctionne avec <em>n'importe quelle</em> implémentation présente ou future de
+        <code>Stockage</code> — c'est ça, programmer contre une interface.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Un enum qui travaille</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Crée un enum <code>Operation</code> (PLUS, MOINS, FOIS, DIVISE) avec une méthode
+      <code>double appliquer(double a, double b)</code> implémentée par un switch exhaustif (sans
+      <code>default</code>). Fais lancer une <code>ArithmeticException</code> pour la division par zéro.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">enum</span> <span class="h">Operation</span> {
+    PLUS, MOINS, FOIS, DIVISE;
+
+    <span class="k">double</span> appliquer(<span class="k">double</span> a, <span class="k">double</span> b) {
+        <span class="k">return switch</span> (<span class="k">this</span>) {
+            <span class="k">case</span> PLUS   -&gt; a + b;
+            <span class="k">case</span> MOINS  -&gt; a - b;
+            <span class="k">case</span> FOIS   -&gt; a * b;
+            <span class="k">case</span> DIVISE -&gt; {
+                <span class="k">if</span> (b == 0) <span class="k">throw new</span> ArithmeticException(<span class="o">"division par zéro"</span>);
+                <span class="k">yield</span> a / b;      <span class="c">// yield : retourner depuis un bloc de switch</span>
+            }
+        };
+    }
+}</code></pre>
+        <p>Sans <code>default</code>, ajouter <code>MODULO</code> à l'enum fera échouer la compilation de
+        <code>appliquer</code> tant que le cas n'est pas traité. Note <code>yield</code> pour retourner une
+        valeur depuis une branche à accolades.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Modéliser avec sealed + records</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Modélise le résultat d'une requête HTTP avec une interface scellée <code>Reponse</code> et trois
+      records : <code>Succes(String corps)</code>, <code>Redirection(String url)</code>,
+      <code>Erreur(int code, String message)</code>. Écris une méthode <code>String resumer(Reponse r)</code>
+      en switch exhaustif avec déconstruction des records. Vérifie qu'ajouter un 4ᵉ cas casse la compilation.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">sealed interface</span> <span class="h">Reponse</span> <span class="k">permits</span> <span class="h">Succes</span>, <span class="h">Redirection</span>, <span class="h">Erreur</span> {}
+<span class="k">record</span> <span class="h">Succes</span>(<span class="h">String</span> corps) <span class="k">implements</span> <span class="h">Reponse</span> {}
+<span class="k">record</span> <span class="h">Redirection</span>(<span class="h">String</span> url) <span class="k">implements</span> <span class="h">Reponse</span> {}
+<span class="k">record</span> <span class="h">Erreur</span>(<span class="k">int</span> code, <span class="h">String</span> message) <span class="k">implements</span> <span class="h">Reponse</span> {}
+
+<span class="h">String</span> resumer(<span class="h">Reponse</span> r) {
+    <span class="k">return switch</span> (r) {
+        <span class="k">case</span> <span class="h">Succes</span>(<span class="h">String</span> corps)          -&gt; <span class="o">"200, "</span> + corps.length() + <span class="o">" octets"</span>;
+        <span class="k">case</span> <span class="h">Redirection</span>(<span class="h">String</span> url)      -&gt; <span class="o">"→ "</span> + url;
+        <span class="k">case</span> <span class="h">Erreur</span>(<span class="k">int</span> code, <span class="h">String</span> msg) -&gt; code + <span class="o">" : "</span> + msg;
+    };
+}</code></pre>
+        <p>Ajoute <code>record Timeout() implements Reponse {}</code> au <code>permits</code> : le switch de
+        <code>resumer</code> ne compile plus (« the switch expression does not cover all possible input
+        values »). C'est exactement le comportement d'un <code>match</code> Rust sur un enum.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Le piège de la méthode fantôme</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Sans <code>@Override</code> : crée une classe <code>Animal</code> avec
+      <code>String cri()</code> retournant <code>"..."</code>, et une sous-classe <code>Chien</code> avec
+      une méthode <code>String Cri()</code> (majuscule — faute de frappe volontaire). Que donne
+      <code>new Chien().cri()</code> via une variable de type <code>Animal</code> ? Comment
+      <code>@Override</code> aurait-il sauvé la mise ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">class</span> <span class="h">Animal</span> { <span class="h">String</span> cri() { <span class="k">return</span> <span class="o">"..."</span>; } }
+<span class="k">class</span> <span class="h">Chien</span> <span class="k">extends</span> <span class="h">Animal</span> {
+    <span class="h">String</span> Cri() { <span class="k">return</span> <span class="o">"Wouf"</span>; }   <span class="c">// nouvelle méthode, ne redéfinit RIEN</span>
+}
+
+<span class="h">Animal</span> a = <span class="k">new</span> Chien();
+a.cri()        <span class="c">// "..." — la méthode héritée, pas "Wouf". Bug silencieux.</span></code></pre>
+        <pre><code><span class="k">class</span> <span class="h">Chien</span> <span class="k">extends</span> <span class="h">Animal</span> {
+    <span class="k">@Override</span> <span class="h">String</span> Cri() { <span class="k">return</span> <span class="o">"Wouf"</span>; }
+    <span class="c">// ERREUR de compilation : "method does not override or implement</span>
+    <span class="c">// a method from a supertype" → la faute de frappe est détectée immédiatement</span>
+}</code></pre>
+        <p>Moralité : <code>@Override</code> est optionnel pour la JVM mais obligatoire pour l'humain.
+        Configure ton IDE pour l'ajouter automatiquement.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="02-types-syntaxe.html"><span class="dir">← Thème précédent</span><span class="lbl">02 · Types &amp; syntaxe essentielle</span></a>
+    <a class="next" href="04-generiques-collections.html"><span class="dir">Thème suivant →</span><span class="lbl">04 · Génériques &amp; collections</span></a>
+  </div>
+
+</div>
+</body>
+</html>

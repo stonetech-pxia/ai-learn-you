@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Concurrence &amp; écosystème pro — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 07 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 07</span>
+    <h1>Concurrence &amp; écosystème pro</h1>
+    <p class="lead">Java a de <em>vrais</em> threads (pas de GIL) et, depuis Java 21, des virtual threads
+    qui changent la donne. On termine par ce qui fait de toi un développeur Java opérationnel : les tests
+    JUnit et une carte de l'écosystème.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#threads">Threads : les bases</a></li>
+      <li><a href="#executors">ExecutorService &amp; Future</a></li>
+      <li><a href="#virtual">Virtual threads</a></li>
+      <li><a href="#partage">Partager de l'état sans se brûler</a></li>
+      <li><a href="#junit">Tester avec JUnit 5</a></li>
+      <li><a href="#ecosysteme">Carte de l'écosystème</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="threads">Threads : les bases</h2>
+  <p>Un <code>Thread</code> Java correspond (classiquement) à un thread de l'OS, et la JVM les exécute en
+  <strong>vrai parallélisme</strong> sur tous les cœurs — contrairement à Python (GIL) ou Node
+  (single-thread + event loop). La contrepartie : l'état partagé mutable devient ton problème.</p>
+
+  <pre><code><span class="c">// Créer un thread : un Runnable (lambda) + start()</span>
+<span class="h">Thread</span> t = <span class="k">new</span> Thread(() -&gt; {
+    System.out.println(<span class="o">"je tourne dans "</span> + Thread.currentThread().getName());
+});
+t.start();            <span class="c">// démarre en parallèle — run() l'exécuterait dans le thread courant !</span>
+t.join();             <span class="c">// bloque jusqu'à sa fin (comme await/wait)</span></code></pre>
+
+  <p>En pratique, on ne crée presque jamais de <code>Thread</code> à la main : on passe par un
+  <em>pool</em> — section suivante.</p>
+
+  <h2 id="executors">ExecutorService &amp; Future</h2>
+  <p>L'<code>ExecutorService</code> découple la <em>tâche</em> (quoi faire) du <em>thread</em> (qui
+  l'exécute). On soumet des tâches, il gère le pool ; chaque soumission retourne un <code>Future</code> —
+  la promesse d'un résultat :</p>
+
+  <pre><code><span class="c">// try-with-resources : depuis Java 19, close() attend la fin des tâches</span>
+<span class="k">try</span> (<span class="k">var</span> pool = Executors.newFixedThreadPool(4)) {
+
+    <span class="h">Future</span>&lt;Integer&gt; futur = pool.submit(() -&gt; {   <span class="c">// Callable&lt;Integer&gt; : retourne une valeur</span>
+        Thread.sleep(1000);                          <span class="c">// simule un travail lent</span>
+        <span class="k">return</span> 42;
+    });
+
+    <span class="c">// pendant ce temps, le thread principal continue...</span>
+    <span class="h">Integer</span> resultat = futur.get();                  <span class="c">// bloque jusqu'au résultat (throws !)</span>
+}
+
+<span class="c">// Paralléliser N appels et tout récupérer :</span>
+<span class="h">List</span>&lt;Callable&lt;String&gt;&gt; taches = urls.stream()
+    .map(url -&gt; (<span class="h">Callable</span>&lt;String&gt;) () -&gt; telecharger(url))
+    .toList();
+<span class="h">List</span>&lt;Future&lt;String&gt;&gt; resultats = pool.invokeAll(taches);</code></pre>
+
+  <p>Pour la composition asynchrone à la <code>Promise</code> (chaînage, combinaison), Java offre
+  <code>CompletableFuture</code> (<code>thenApply</code>, <code>thenCombine</code>,
+  <code>allOf</code>…). Sache qu'il existe ; les virtual threads le rendent moins nécessaire.</p>
+
+  <h2 id="virtual">Virtual threads : la révolution Java 21</h2>
+  <p>Problème historique : un thread OS coûte ~1 Mo de pile et quelques milliers suffisent à saturer une
+  machine — d'où les pools limités et la programmation asynchrone contorsionnée. Les
+  <strong>virtual threads</strong> sont des threads ultra-légers gérés par la JVM : on peut en lancer des
+  <em>millions</em>. Quand l'un bloque sur de l'I/O, la JVM réutilise le thread OS porteur pour un autre.</p>
+
+  <pre><code><span class="c">// Un virtual thread par tâche — plus AUCUN dimensionnement de pool</span>
+<span class="k">try</span> (<span class="k">var</span> pool = Executors.newVirtualThreadPerTaskExecutor()) {
+    <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 100_000; i++) {          <span class="c">// oui, cent mille</span>
+        <span class="k">int</span> id = i;
+        pool.submit(() -&gt; {
+            Thread.sleep(1000);                     <span class="c">// bloquer est devenu GRATUIT</span>
+            <span class="k">return</span> appelerApi(id);
+        });
+    }
+}   <span class="c">// ~1 seconde au total, pas 100 000 secondes</span></code></pre>
+
+  <div class="note">
+    <strong>Le style « bloquant » redevient le bon style.</strong> Avec les virtual threads, du code
+    séquentiel simple qui bloque sur l'I/O est aussi scalable que l'async — sans callbacks ni coloration
+    de fonctions (pas d'équivalent du « async/await contamine tout »). C'est l'argument de Java face à
+    Node/Go : le code simple <em>est</em> le code performant.
+  </div>
+
+  <h2 id="partage">Partager de l'état sans se brûler</h2>
+  <p>Le vrai parallélisme expose aux <em>race conditions</em>. Hiérarchie des défenses, de la meilleure à
+  la dernière :</p>
+
+  <ol>
+    <li><strong>Ne rien partager de mutable.</strong> Records immuables, <code>List.of</code>, chaque tâche travaille sur ses données puis on agrège. 80&nbsp;% des problèmes disparaissent par design.</li>
+    <li><strong>Classes concurrentes toutes faites :</strong> <code>AtomicInteger</code>/<code>AtomicLong</code> (compteurs), <code>ConcurrentHashMap</code> (map thread-safe efficace), <code>BlockingQueue</code> (producteur/consommateur).</li>
+    <li><strong>En dernier recours, <code>synchronized</code> :</strong> un seul thread à la fois dans le bloc. Simple, mais à petite dose et sur des sections courtes.</li>
+  </ol>
+
+  <pre><code><span class="c">// Le bug classique : ++ n'est PAS atomique (lecture + calcul + écriture)</span>
+<span class="k">int</span> compteur = 0;
+<span class="c">// 1000 tâches font compteur++ → résultat final &lt; 1000, variable, non reproductible</span>
+
+<span class="c">// Corrections :</span>
+<span class="k">var</span> atomique = <span class="k">new</span> AtomicInteger();
+atomique.incrementAndGet();                       <span class="c">// atomique, sans verrou</span>
+
+<span class="k">var</span> carte = <span class="k">new</span> ConcurrentHashMap&lt;String, Integer&gt;();
+carte.merge(<span class="o">"cle"</span>, 1, Integer::sum);              <span class="c">// merge est atomique ici</span>
+
+<span class="k">synchronized</span> (verrou) { solde += montant; }       <span class="c">// section critique verrouillée</span></code></pre>
+
+  <div class="warn">
+    <strong>Collections classiques ≠ thread-safe.</strong> <code>HashMap</code>, <code>ArrayList</code> et
+    consorts se corrompent silencieusement sous écriture concurrente. Dès que plusieurs threads écrivent
+    dans la même structure : version <code>Concurrent*</code>, ou pas de partage du tout.
+  </div>
+
+  <h2 id="junit">Tester avec JUnit 5</h2>
+  <p>JUnit est le framework de test standard — aucune équipe Java n'y échappe. Dépendance
+  <code>org.junit.jupiter:junit-jupiter</code> (scope <code>test</code>), classes dans
+  <code>src/test/java</code>, exécution par <code>mvn test</code> ou l'IDE :</p>
+
+  <pre><code><span class="k">import</span> org.junit.jupiter.api.Test;
+<span class="k">import static</span> org.junit.jupiter.api.Assertions.*;
+
+<span class="k">class</span> <span class="h">CompteBancaireTest</span> {
+
+    <span class="k">@Test</span>
+    <span class="k">void</span> depot_augmente_le_solde() {
+        <span class="k">var</span> compte = <span class="k">new</span> CompteBancaire(<span class="o">"FR76..."</span>, 1000);
+        compte.deposer(500);
+        assertEquals(1500, compte.solde());
+    }
+
+    <span class="k">@Test</span>
+    <span class="k">void</span> depot_negatif_refuse() {
+        <span class="k">var</span> compte = <span class="k">new</span> CompteBancaire(<span class="o">"FR76..."</span>, 1000);
+        <span class="k">var</span> ex = assertThrows(<span class="h">IllegalArgumentException</span>.<span class="k">class</span>,
+                              () -&gt; compte.deposer(-1));
+        assertTrue(ex.getMessage().contains(<span class="o">"montant"</span>));
+    }
+}</code></pre>
+
+  <p>L'essentiel du vocabulaire : <code>@Test</code> (marque un test), <code>assertEquals</code> /
+  <code>assertTrue</code> / <code>assertThrows</code>, <code>@BeforeEach</code> (préparation commune),
+  <code>@ParameterizedTest</code> (mêmes assertions, plusieurs jeux de données). En entreprise s'y
+  ajoutent <strong>AssertJ</strong> (assertions fluides : <code>assertThat(x).isEqualTo(y)</code>) et
+  <strong>Mockito</strong> (doublures d'interfaces — encore un usage du « programmer contre une
+  interface »).</p>
+
+  <h2 id="ecosysteme">Carte de l'écosystème</h2>
+  <p>Ce que tu croiseras dès ton premier projet réel :</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Domaine</th><th>Standard de fait</th><th>À savoir</th></tr></thead>
+    <tbody>
+      <tr><td>Framework applicatif</td><td><strong>Spring Boot</strong></td><td>Ultra-dominant : web, injection de dépendances, accès données. Alternatives modernes : Quarkus, Micronaut</td></tr>
+      <tr><td>Accès base de données</td><td>JDBC (bas niveau), <strong>Hibernate/JPA</strong> (ORM), jOOQ (SQL typé)</td><td>Spring Data enveloppe le tout</td></tr>
+      <tr><td>JSON</td><td><strong>Jackson</strong></td><td>Sérialisation ↔ records/POJO ; Gson en alternative simple</td></tr>
+      <tr><td>Logging</td><td><strong>SLF4J</strong> (façade) + Logback</td><td>Toujours logguer via la façade, jamais <code>System.out</code> en prod</td></tr>
+      <tr><td>Tests</td><td><strong>JUnit 5</strong> + AssertJ + Mockito</td><td>Testcontainers pour les tests d'intégration avec vraie BDD</td></tr>
+      <tr><td>Build</td><td><strong>Maven</strong> / Gradle</td><td>Voir thème 01</td></tr>
+      <tr><td>Qualité</td><td>ErrorProne, SpotBugs, Checkstyle</td><td>L'analyse statique est culturellement forte en Java</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note">
+    <strong>Et la suite ?</strong> Le socle de ce tutoriel te permet d'aborder n'importe lequel de ces
+    outils. Le chemin classique : un petit projet perso avec Spring Boot (<a href="https://start.spring.io">start.spring.io</a>
+    génère le squelette), une base de données via Spring Data, des tests JUnit — tu y retrouveras
+    interfaces, injection, records, streams et try-with-resources à chaque ligne.
+  </div>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Vrais threads parallèles, pas de GIL. <code>ExecutorService</code> plutôt
+    que <code>new Thread</code> ; virtual threads (Java 21) = un thread par tâche, bloquer est gratuit.
+    État partagé : immuable d'abord, <code>Atomic*</code>/<code>Concurrent*</code> ensuite,
+    <code>synchronized</code> en dernier. JUnit 5 + <code>mvn test</code> pour vérifier tout ça.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Les exercices 1-3 tiennent dans JShell ; les 4-5 méritent un vrai projet Maven.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Provoquer une race condition</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Lance 1 000 tâches qui incrémentent chacune 1 000 fois un champ <code>int compteur</code> partagé
+      (via un <code>newFixedThreadPool(8)</code>). Attends la fin et affiche le compteur. Obtiens-tu
+      1 000 000 ? Répare avec <code>AtomicInteger</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">class</span> <span class="h">Compteur</span> { <span class="k">static int</span> valeur = 0; }
+
+<span class="k">try</span> (<span class="k">var</span> pool = Executors.newFixedThreadPool(8)) {
+    <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 1000; i++)
+        pool.submit(() -&gt; { <span class="k">for</span> (<span class="k">int</span> j = 0; j &lt; 1000; j++) Compteur.valeur++; });
+}
+System.out.println(Compteur.valeur);
+<span class="c">// Typiquement ~940000, différent à chaque run : les ++ concurrents s'écrasent.</span>
+
+<span class="c">// Réparation :</span>
+<span class="k">var</span> atomique = <span class="k">new</span> AtomicInteger();
+<span class="c">// ... atomique.incrementAndGet() dans la boucle → exactement 1000000</span></code></pre>
+        <p>Note l'insidieux : le résultat est <em>presque</em> bon et <em>parfois</em> bon. Les bugs de
+        concurrence ne se voient pas en test, ils se voient en prod un vendredi soir.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Paralléliser des appels lents</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Simule 10 appels réseau : chaque tâche fait <code>Thread.sleep(1000)</code> puis retourne son
+      numéro. Mesure le temps total en séquentiel, puis avec <code>invokeAll</code> sur un pool de 10.
+      Attention à <code>InterruptedException</code> (checked !) dans les lambdas.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="h">List</span>&lt;Callable&lt;Integer&gt;&gt; taches = IntStream.range(0, 10)
+    .mapToObj(i -&gt; (<span class="h">Callable</span>&lt;Integer&gt;) () -&gt; {
+        Thread.sleep(1000);       <span class="c">// Callable PEUT lancer du checked — Runnable non</span>
+        <span class="k">return</span> i;
+    })
+    .toList();
+
+<span class="k">long</span> t0 = System.nanoTime();
+<span class="k">try</span> (<span class="k">var</span> pool = Executors.newFixedThreadPool(10)) {
+    <span class="k">var</span> futures = pool.invokeAll(taches);      <span class="c">// bloque jusqu'à ce que TOUT finisse</span>
+    <span class="k">for</span> (<span class="k">var</span> f : futures) System.out.print(f.get() + <span class="o">" "</span>);
+}
+System.out.println(<span class="o">"en "</span> + (System.nanoTime() - t0) / 1_000_000 + <span class="o">" ms"</span>);
+<span class="c">// ~1000 ms au lieu de ~10000 : les 10 sleeps s'exécutent en parallèle</span></code></pre>
+        <p>Détail qui compte : <code>Callable.call()</code> déclare <code>throws Exception</code>, donc le
+        <code>sleep</code> passe sans catch. Dans un <code>Runnable</code> ou un <code>forEach</code>, il
+        aurait fallu l'attraper — c'est la friction checked/lambdas du thème 06.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">Toucher la limite des threads OS</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Compare : lancer 50 000 tâches « sleep 1 s » sur
+      (a) <code>newFixedThreadPool(200)</code> et (b) <code>newVirtualThreadPerTaskExecutor()</code>.
+      Prédis les temps totaux avant de mesurer.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">static long</span> mesurer(<span class="h">ExecutorService</span> pool) <span class="k">throws</span> <span class="h">Exception</span> {
+    <span class="k">long</span> t0 = System.nanoTime();
+    <span class="k">try</span> (pool) {
+        <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 50_000; i++)
+            pool.submit(() -&gt; { Thread.sleep(1000); <span class="k">return</span> 0; });
+    }
+    <span class="k">return</span> (System.nanoTime() - t0) / 1_000_000;
+}
+
+mesurer(Executors.newFixedThreadPool(200));          <span class="c">// ~250 s : 50000/200 vagues de 1 s</span>
+mesurer(Executors.newVirtualThreadPerTaskExecutor()); <span class="c">// ~1-2 s : tous "dorment" en même temps</span></code></pre>
+        <p>Le pool fixe traite 200 tâches par seconde (les autres font la queue) ; les virtual threads
+        dorment tous simultanément pour un coût mémoire dérisoire. C'est la démonstration canonique :
+        pour de l'<strong>I/O bound</strong>, virtual threads sans réfléchir. Pour du <strong>CPU
+        bound</strong>, un pool de la taille du nombre de cœurs reste le bon choix.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Premier vrai test JUnit</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Dans un projet Maven : ajoute <code>junit-jupiter</code> en scope test, reprends l'enum
+      <code>Operation</code> du thème 03 et écris <code>OperationTest</code> : un test par opération, plus
+      un <code>assertThrows</code> pour la division par zéro. Lance <code>mvn test</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">&lt;!-- pom.xml --&gt;</span>
+&lt;dependency&gt;
+  &lt;groupId&gt;org.junit.jupiter&lt;/groupId&gt;
+  &lt;artifactId&gt;junit-jupiter&lt;/artifactId&gt;
+  &lt;version&gt;5.10.2&lt;/version&gt;
+  &lt;scope&gt;test&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+        <pre><code><span class="c">// src/test/java/com/exemple/OperationTest.java</span>
+<span class="k">class</span> <span class="h">OperationTest</span> {
+    <span class="k">@Test void</span> plus()  { assertEquals(5.0, Operation.PLUS.appliquer(2, 3)); }
+    <span class="k">@Test void</span> moins() { assertEquals(-1.0, Operation.MOINS.appliquer(2, 3)); }
+    <span class="k">@Test void</span> fois()  { assertEquals(6.0, Operation.FOIS.appliquer(2, 3)); }
+    <span class="k">@Test void</span> divise(){ assertEquals(2.0, Operation.DIVISE.appliquer(6, 3)); }
+
+    <span class="k">@Test void</span> division_par_zero() {
+        assertThrows(<span class="h">ArithmeticException</span>.<span class="k">class</span>,
+                     () -&gt; Operation.DIVISE.appliquer(1, 0));
+    }
+}</code></pre>
+        <pre><code><span class="p">$</span> <span class="k">mvn test</span>
+<span class="o">[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS</span></code></pre>
+        <p>(Il faut un surefire récent pour JUnit 5 : l'archétype quickstart moderne le configure ; sinon
+        ajoute <code>maven-surefire-plugin</code> ≥ 3.x.)</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Projet de synthèse</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Le boss final, qui mobilise les 7 thèmes : un analyseur de logs en ligne de commande.
+      Il lit un fichier de logs (<code>2026-07-13 ERROR service-a Timeout...</code>), parse chaque ligne
+      en record, et affiche le nombre d'entrées par niveau et les 3 services avec le plus d'erreurs.
+      Contraintes : record + enum pour le modèle, parsing qui ignore (et compte) les lignes malformées,
+      streams pour les agrégations, try-with-resources pour la lecture, et au moins 3 tests JUnit sur le
+      parseur.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <p>Squelette de solution (l'essentiel tient en ~60 lignes) :</p>
+        <pre><code><span class="k">enum</span> <span class="h">Niveau</span> { DEBUG, INFO, WARN, ERROR }
+<span class="k">record</span> <span class="h">Entree</span>(<span class="h">String</span> date, <span class="h">Niveau</span> niveau, <span class="h">String</span> service, <span class="h">String</span> message) {
+
+    <span class="c">// Optional : une ligne malformée n'est pas une exception, c'est un cas attendu</span>
+    <span class="k">static</span> <span class="h">Optional</span>&lt;Entree&gt; parser(<span class="h">String</span> ligne) {
+        <span class="h">String</span>[] p = ligne.split(<span class="o">" "</span>, 4);
+        <span class="k">if</span> (p.length &lt; 4) <span class="k">return</span> Optional.empty();
+        <span class="k">try</span> {
+            <span class="k">return</span> Optional.of(<span class="k">new</span> Entree(p[0], Niveau.valueOf(p[1]), p[2], p[3]));
+        } <span class="k">catch</span> (<span class="h">IllegalArgumentException</span> e) {   <span class="c">// niveau inconnu</span>
+            <span class="k">return</span> Optional.empty();
+        }
+    }
+}
+
+<span class="k">public class</span> <span class="h">AnalyseLogs</span> {
+    <span class="k">public static void</span> main(<span class="h">String</span>[] args) <span class="k">throws</span> <span class="h">IOException</span> {
+        <span class="k">try</span> (<span class="k">var</span> lignes = Files.lines(Path.of(args[0]))) {
+            <span class="k">var</span> entrees = lignes.map(<span class="h">Entree</span>::parser)
+                                .flatMap(<span class="h">Optional</span>::stream)   <span class="c">// jette les empty</span>
+                                .toList();
+
+            System.out.println(entrees.stream()
+                .collect(groupingBy(<span class="h">Entree</span>::niveau, counting())));
+
+            entrees.stream()
+                .filter(e -&gt; e.niveau() == Niveau.ERROR)
+                .collect(groupingBy(<span class="h">Entree</span>::service, counting()))
+                .entrySet().stream()
+                .sorted(Map.Entry.&lt;String, Long&gt;comparingByValue().reversed())
+                .limit(3)
+                .forEach(e -&gt; System.out.println(e.getKey() + <span class="o">" : "</span> + e.getValue()));
+        }
+    }
+}</code></pre>
+        <p>Points à retrouver dans ta version : <code>Optional.empty()</code> pour les lignes malformées
+        (pas d'exception de contrôle de flux), <code>flatMap(Optional::stream)</code> pour filtrer les
+        absents, <code>groupingBy + counting</code> pour les agrégats, et des tests du genre
+        <code>assertTrue(Entree.parser("garbage").isEmpty())</code>. Si tout cela te semble naturel,
+        le tutoriel a rempli son contrat — direction un projet Spring Boot.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="06-exceptions-io.html"><span class="dir">← Thème précédent</span><span class="lbl">06 · Exceptions &amp; I/O</span></a>
+    <a class="next" href="index.html"><span class="dir">Terminé 🎉</span><span class="lbl">Retour au sommaire</span></a>
+  </div>
+
+</div>
+</body>
+</html>

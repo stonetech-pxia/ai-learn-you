@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Types &amp; syntaxe essentielle — Java Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="topbar"><div class="topbar-inner">
+  <a class="home" href="index.html">← Sommaire</a>
+  <span class="crumb">Thème 02 / 07</span>
+</div></div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Thème 02</span>
+    <h1>Types &amp; syntaxe essentielle</h1>
+    <p class="lead">La syntaxe Java ressemble à du C/JavaScript — tu la liras sans effort. Ce thème se
+    concentre sur ce qui piège les développeurs venus d'ailleurs : la dualité primitives/objets,
+    <code>==</code> vs <code>equals</code>, et l'immuabilité de <code>String</code>.</p>
+  </header>
+
+  <div class="toc">
+    <div class="toc-title">Dans ce thème</div>
+    <ul>
+      <li><a href="#primitives">Primitives vs objets</a></li>
+      <li><a href="#egalite">== vs equals()</a></li>
+      <li><a href="#string">String, l'immuable</a></li>
+      <li><a href="#var">var &amp; inférence de type</a></li>
+      <li><a href="#controle">Structures de contrôle &amp; switch</a></li>
+      <li><a href="#tableaux">Tableaux</a></li>
+      <li><a href="#exercices">Exercices</a></li>
+    </ul>
+  </div>
+
+  <h2 id="primitives">Primitives vs objets : la dualité fondatrice</h2>
+  <p>Contrairement à Python ou Ruby où « tout est objet », Java a <strong>deux familles de types</strong> :
+  les <strong>primitives</strong> (valeurs brutes, sur la pile, pas de méthodes) et les
+  <strong>objets</strong> (sur le tas, manipulés par référence).</p>
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Primitive</th><th>Taille</th><th>Wrapper (objet)</th><th>Exemple</th></tr></thead>
+    <tbody>
+      <tr><td><code>int</code></td><td>32 bits</td><td><code>Integer</code></td><td><code>int n = 42;</code></td></tr>
+      <tr><td><code>long</code></td><td>64 bits</td><td><code>Long</code></td><td><code>long l = 10_000_000_000L;</code></td></tr>
+      <tr><td><code>double</code></td><td>64 bits</td><td><code>Double</code></td><td><code>double d = 3.14;</code></td></tr>
+      <tr><td><code>boolean</code></td><td>—</td><td><code>Boolean</code></td><td><code>boolean ok = true;</code></td></tr>
+      <tr><td><code>char</code></td><td>16 bits (UTF-16)</td><td><code>Character</code></td><td><code>char c = 'A';</code></td></tr>
+      <tr><td><code>byte</code>, <code>short</code>, <code>float</code></td><td>8/16/32 bits</td><td><code>Byte</code>, <code>Short</code>, <code>Float</code></td><td>plus rares</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Chaque primitive a un <strong>wrapper</strong> : une classe qui enveloppe la valeur pour l'utiliser
+  là où un objet est requis (les collections, notamment : <code>List&lt;Integer&gt;</code>, jamais
+  <code>List&lt;int&gt;</code>). La conversion est automatique — c'est l'<strong>autoboxing</strong> :</p>
+
+  <pre><code><span class="h">Integer</span> boxed = 42;          <span class="c">// autoboxing : int → Integer</span>
+<span class="k">int</span> unboxed = boxed;          <span class="c">// unboxing : Integer → int</span>
+
+<span class="h">Integer</span> piege = <span class="k">null</span>;         <span class="c">// un wrapper PEUT être null (c'est un objet)...</span>
+<span class="k">int</span> boum = piege;             <span class="c">// ...et l'unboxing de null lance NullPointerException !</span></code></pre>
+
+  <div class="warn">
+    <strong>Pièges classiques.</strong> (1) L'unboxing d'un wrapper <code>null</code> lance une
+    <code>NullPointerException</code> — fréquent avec les retours de <code>Map.get()</code>.
+    (2) La division entière tronque : <code>5 / 2 == 2</code> mais <code>5 / 2.0 == 2.5</code>.
+    (3) <code>double</code> est un flottant IEEE 754 : <code>0.1 + 0.2 != 0.3</code>. Pour l'argent,
+    utilise <code>BigDecimal</code> ou des centimes en <code>long</code>.
+  </div>
+
+  <h2 id="egalite">== vs equals() : l'erreur n°1 du débutant</h2>
+  <p>C'est LE piège à connaître avant d'écrire une ligne. Sur les objets, <code>==</code> compare les
+  <strong>références</strong> (« est-ce le même objet en mémoire ? »), tandis que <code>equals()</code>
+  compare le <strong>contenu</strong> :</p>
+
+  <pre><code><span class="h">String</span> a = <span class="o">"bonjour"</span>;
+<span class="h">String</span> b = <span class="k">new</span> String(<span class="o">"bonjour"</span>);   <span class="c">// force un nouvel objet</span>
+
+a == b                <span class="c">// false ! deux objets distincts</span>
+a.equals(b)           <span class="c">// true : même contenu</span>
+a.equalsIgnoreCase(<span class="o">"BONJOUR"</span>)        <span class="c">// true</span>
+Objects.equals(a, b)  <span class="c">// true, et null-safe (pas de NPE si a est null)</span></code></pre>
+
+  <p>Perfidie supplémentaire : <code>==</code> <em>semble</em> parfois marcher. Les littéraux
+  <code>String</code> identiques sont dédupliqués par la JVM (<em>string pool</em>), et les petits
+  <code>Integer</code> (-128 à 127) sont mis en cache. Ton code marche en test, casse en prod :</p>
+
+  <pre><code><span class="h">Integer</span> x = 127, y = 127;
+x == y                <span class="c">// true (cache des petits entiers)</span>
+<span class="h">Integer</span> x2 = 128, y2 = 128;
+x2 == y2              <span class="c">// false !! hors du cache → objets distincts</span></code></pre>
+
+  <div class="tip">
+    <strong>Règle absolue.</strong> <code>==</code> uniquement pour les primitives, <code>null</code> et
+    les enums. Pour tout le reste : <code>equals()</code> — ou <code>Objects.equals(a, b)</code> quand un
+    des deux peut être <code>null</code>.
+  </div>
+
+  <h2 id="string">String : immuable, et c'est voulu</h2>
+  <p>Une <code>String</code> Java est <strong>immuable</strong> : aucune méthode ne la modifie, toutes
+  retournent une <em>nouvelle</em> chaîne. Comme en Python, contrairement aux buffers mutables de C++.</p>
+
+  <pre><code><span class="h">String</span> s = <span class="o">"java"</span>;
+s.toUpperCase();               <span class="c">// ne fait RIEN d'utile : résultat ignoré</span>
+s = s.toUpperCase();           <span class="c">// il faut réaffecter → "JAVA"</span>
+
+<span class="c">// Le formatage moderne</span>
+<span class="h">String</span> msg = <span class="o">"Thème %d sur %d"</span>.formatted(2, 7);
+<span class="h">String</span> multi = <span class="o">"""
+    Les text blocks (Java 15+) gèrent
+    le multi-ligne sans échappement."""</span>;</code></pre>
+
+  <p>Conséquence : concaténer dans une boucle avec <code>+</code> crée une nouvelle chaîne à chaque tour
+  (coût quadratique). Pour construire une chaîne par morceaux, utilise <code>StringBuilder</code> :</p>
+
+  <pre><code><span class="h">StringBuilder</span> sb = <span class="k">new</span> StringBuilder();
+<span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 1000; i++) {
+    sb.append(i).append(<span class="o">";"</span>);
+}
+<span class="h">String</span> resultat = sb.toString();</code></pre>
+
+  <h2 id="var">var : l'inférence de type locale</h2>
+  <p>Depuis Java 10, <code>var</code> laisse le compilateur déduire le type d'une variable
+  <strong>locale</strong>. Ce n'est pas du typage dynamique : le type est fixé à la compilation,
+  définitivement.</p>
+
+  <pre><code><span class="k">var</span> nom = <span class="o">"Alice"</span>;                        <span class="c">// String, inféré</span>
+<span class="k">var</span> scores = <span class="k">new</span> HashMap&lt;String, Integer&gt;(); <span class="c">// évite la répétition du type</span>
+nom = 42;                                  <span class="c">// ERREUR de compilation : nom est un String</span>
+
+<span class="c">// var est interdit pour : champs de classe, paramètres, types de retour</span></code></pre>
+
+  <div class="note">
+    <strong>Bon usage.</strong> <code>var</code> quand le type est évident à la lecture
+    (<code>var liste = new ArrayList&lt;String&gt;()</code>), type explicite quand il apporte de
+    l'information (<code>Duration timeout = service.getTimeout()</code>). Les équipes Java restent plus
+    explicites que les équipes TypeScript ou Kotlin.
+  </div>
+
+  <h2 id="controle">Structures de contrôle : le switch moderne</h2>
+  <p><code>if</code>/<code>else</code>, <code>while</code>, <code>for</code> classique et ternaire
+  fonctionnent exactement comme en C/JS — seule nuance : la condition doit être un vrai
+  <code>boolean</code> (<code>if (liste.size())</code> ne compile pas, pas de « truthiness »). Deux formes
+  méritent l'attention. Le <strong>for-each</strong>, pour itérer sans index :</p>
+
+  <pre><code><span class="k">for</span> (<span class="h">String</span> ligne : lignes) {       <span class="c">// sur tout tableau ou Iterable</span>
+    System.out.println(ligne);
+}</code></pre>
+
+  <p>Et surtout la <strong>switch expression</strong> (Java 14+), qui remplace avantageusement le vieux
+  <code>switch</code> à <code>break</code> : c'est une <em>expression</em> qui retourne une valeur, sans
+  fall-through, et le compilateur vérifie l'exhaustivité sur les enums :</p>
+
+  <pre><code><span class="c">// Ancien style — verbeux, bug du break oublié</span>
+<span class="k">switch</span> (jour) {
+    <span class="k">case</span> SAMEDI:
+    <span class="k">case</span> DIMANCHE: tarif = 1.5; <span class="k">break</span>;
+    <span class="k">default</span>:       tarif = 1.0;
+}
+
+<span class="c">// Style moderne — une expression, pas de fall-through</span>
+<span class="k">double</span> tarif = <span class="k">switch</span> (jour) {
+    <span class="k">case</span> SAMEDI, DIMANCHE -&gt; 1.5;
+    <span class="k">case</span> VENDREDI         -&gt; 1.2;
+    <span class="k">default</span>               -&gt; 1.0;
+};</code></pre>
+
+  <p>Depuis Java 21, le switch fait aussi du <strong>pattern matching</strong> sur les types — on y
+  reviendra avec les sealed classes au thème 03 :</p>
+
+  <pre><code><span class="h">String</span> description = <span class="k">switch</span> (obj) {
+    <span class="k">case</span> <span class="h">Integer</span> i <span class="k">when</span> i &gt; 0 -&gt; <span class="o">"entier positif"</span>;
+    <span class="k">case</span> <span class="h">String</span> s             -&gt; <span class="o">"chaîne de "</span> + s.length();
+    <span class="k">case</span> <span class="k">null</span>                 -&gt; <span class="o">"null"</span>;
+    <span class="k">default</span>                   -&gt; <span class="o">"autre"</span>;
+};</code></pre>
+
+  <h2 id="tableaux">Tableaux : bas niveau et taille fixe</h2>
+  <p>Les tableaux Java (<code>int[]</code>, <code>String[]</code>) sont de taille <strong>fixe</strong>,
+  homogènes, indexés à partir de 0, avec vérification des bornes au runtime
+  (<code>ArrayIndexOutOfBoundsException</code>, jamais de corruption mémoire). En pratique, on leur
+  préfère presque toujours les collections (<code>List</code>, thème 04) — mais on les croise partout
+  (<code>String[] args</code>, <code>split()</code>…).</p>
+
+  <pre><code><span class="k">int</span>[] nombres = <span class="k">new int</span>[5];              <span class="c">// [0, 0, 0, 0, 0] — valeurs par défaut</span>
+<span class="h">String</span>[] noms = { <span class="o">"Ada"</span>, <span class="o">"Linus"</span> };      <span class="c">// littéral</span>
+nombres.length                            <span class="c">// 5 — un champ, pas une méthode (≠ String.length())</span>
+
+<span class="c">// Attention : toString() des tableaux est inutilisable</span>
+System.out.println(noms);                 <span class="c">// [Ljava.lang.String;@1b6d3586  😱</span>
+System.out.println(Arrays.toString(noms));<span class="c">// [Ada, Linus]  ✓</span>
+Arrays.sort(nombres);                     <span class="c">// tri en place</span></code></pre>
+
+  <div class="tip">
+    <strong>À retenir.</strong> Deux familles de types : primitives (valeur) et objets (référence), reliées
+    par l'autoboxing — gare au <code>null</code>. <code>==</code> compare les références : toujours
+    <code>equals()</code> sur les objets. <code>String</code> est immuable, <code>StringBuilder</code> pour
+    construire. <code>var</code> = inférence, pas dynamisme. Switch expression avec <code>-&gt;</code>
+    partout où c'est possible.
+  </div>
+
+  <!-- ===================== EXERCICES ===================== -->
+  <section class="exercises" id="exercices">
+    <h2 style="border:0;padding:0;margin-top:0">Exercices d'entraînement</h2>
+    <p>Tout se fait dans <code>jshell</code> — prédis le résultat <em>avant</em> d'exécuter.</p>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 1</span>
+        <span class="ex-title">Chasse aux surprises numériques</span>
+        <span class="badge facile">Facile</span>
+      </div>
+      <p>Prédis le résultat de chacune de ces expressions, puis vérifie dans JShell :
+      <code>7 / 2</code> · <code>7 % 2</code> · <code>7 / 2.0</code> · <code>(double) 7 / 2</code> ·
+      <code>0.1 + 0.2 == 0.3</code> · <code>Integer.MAX_VALUE + 1</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code>7 / 2                    <span class="c">// 3 — division entière, tronquée</span>
+7 % 2                    <span class="c">// 1 — modulo</span>
+7 / 2.0                  <span class="c">// 3.5 — un opérande double suffit</span>
+(<span class="k">double</span>) 7 / 2           <span class="c">// 3.5 — cast explicite</span>
+0.1 + 0.2 == 0.3         <span class="c">// false — flottants IEEE 754 (0.30000000000000004)</span>
+Integer.MAX_VALUE + 1    <span class="c">// -2147483648 — débordement SILENCIEUX, ça wrappe</span></code></pre>
+        <p>Java ne lance pas d'erreur sur le débordement d'entier. Si le risque existe, utilise
+        <code>Math.addExact(a, b)</code> (lance <code>ArithmeticException</code>) ou <code>long</code>.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 2</span>
+        <span class="ex-title">Démonter == une bonne fois</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Dans JShell, construis quatre paires de valeurs qui illustrent les quatre combinaisons :
+      (a) <code>==</code> true et <code>equals</code> true ; (b) <code>==</code> false et <code>equals</code>
+      true ; (c) les deux false ; (d) le cas piégeux des <code>Integer</code> 127 vs 128.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="c">// (a) même objet : le string pool déduplique les littéraux</span>
+<span class="h">String</span> a1 = <span class="o">"x"</span>; <span class="h">String</span> a2 = <span class="o">"x"</span>;         <span class="c">// a1 == a2 : true, equals : true</span>
+
+<span class="c">// (b) objets distincts, même contenu</span>
+<span class="h">String</span> b1 = <span class="o">"x"</span>; <span class="h">String</span> b2 = <span class="k">new</span> String(<span class="o">"x"</span>);  <span class="c">// == : false, equals : true</span>
+
+<span class="c">// (c) rien en commun</span>
+<span class="o">"x"</span>.equals(<span class="o">"y"</span>)                                <span class="c">// false, et "x" == "y" false</span>
+
+<span class="c">// (d) le cache Integer [-128, 127]</span>
+<span class="h">Integer</span> c1 = 127, c2 = 127;   <span class="c">// c1 == c2 : true (cache)</span>
+<span class="h">Integer</span> d1 = 128, d2 = 128;   <span class="c">// d1 == d2 : false (hors cache)</span>
+d1.equals(d2)                  <span class="c">// true — la seule comparaison fiable</span></code></pre>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 3</span>
+        <span class="ex-title">FizzBuzz en switch expression</span>
+        <span class="badge moyen">Moyen</span>
+      </div>
+      <p>Écris un FizzBuzz (1 à 30) en utilisant une <strong>switch expression</strong> sur le couple
+      <code>(i % 3 == 0, i % 5 == 0)</code>. Indice : tu peux switcher sur un <code>int</code> combiné, ou
+      simplement enchaîner les cas d'un switch sur une valeur calculée comme <code>i % 15</code>.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">for</span> (<span class="k">int</span> i = 1; i &lt;= 30; i++) {
+    <span class="h">String</span> sortie = <span class="k">switch</span> (i % 15) {
+        <span class="k">case</span> 0          -&gt; <span class="o">"FizzBuzz"</span>;
+        <span class="k">case</span> 3, 6, 9, 12 -&gt; <span class="o">"Fizz"</span>;
+        <span class="k">case</span> 5, 10      -&gt; <span class="o">"Buzz"</span>;
+        <span class="k">default</span>         -&gt; String.valueOf(i);
+    };
+    System.out.println(sortie);
+}</code></pre>
+        <p>Remarque le style expression : <code>switch</code> <em>retourne</em> une valeur affectée à
+        <code>sortie</code>, chaque branche est exhaustive, aucun <code>break</code> à oublier.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 4</span>
+        <span class="ex-title">Mesurer le coût de la concaténation</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Construis une chaîne de 50 000 morceaux <code>"a"</code> de deux façons : avec <code>+=</code>
+      dans une boucle, puis avec <code>StringBuilder</code>. Mesure chaque version avec
+      <code>System.nanoTime()</code>. Ordre de grandeur de la différence ?</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">long</span> t0 = System.nanoTime();
+<span class="h">String</span> s = <span class="o">""</span>;
+<span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 50_000; i++) s += <span class="o">"a"</span>;      <span class="c">// copie TOUTE la chaîne à chaque tour</span>
+<span class="k">long</span> t1 = System.nanoTime();
+
+<span class="h">StringBuilder</span> sb = <span class="k">new</span> StringBuilder();
+<span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 50_000; i++) sb.append(<span class="o">"a"</span>);
+<span class="h">String</span> s2 = sb.toString();
+<span class="k">long</span> t2 = System.nanoTime();
+
+System.out.printf(<span class="o">"concat: %d ms, builder: %d ms%n"</span>,
+    (t1 - t0) / 1_000_000, (t2 - t1) / 1_000_000);
+<span class="c">// typiquement ~500-2000 ms contre ~1-2 ms : x500 à x1000</span></code></pre>
+        <p>La version <code>+=</code> est O(n²) : chaque tour recopie la chaîne entière. Note : une
+        concaténation <em>ponctuelle</em> avec <code>+</code> est parfaitement acceptable — le compilateur
+        l'optimise. Seules les boucles posent problème.</p>
+      </div></details>
+    </div>
+
+    <div class="ex">
+      <div class="ex-head">
+        <span class="ex-num">EX 5</span>
+        <span class="ex-title">Le piège du Map.get</span>
+        <span class="badge avance">Avancé</span>
+      </div>
+      <p>Écris ce code dans JShell : une <code>HashMap&lt;String, Integer&gt; stock</code> avec une entrée
+      <code>("pommes", 3)</code>. Puis : <code>int n = stock.get("poires");</code>. Que se passe-t-il et
+      pourquoi ? Propose deux corrections idiomatiques.</p>
+      <details><summary>Voir la solution</summary><div class="sol">
+        <pre><code><span class="k">var</span> stock = <span class="k">new</span> HashMap&lt;String, Integer&gt;();
+stock.put(<span class="o">"pommes"</span>, 3);
+<span class="k">int</span> n = stock.get(<span class="o">"poires"</span>);
+<span class="c">// NullPointerException ! get() retourne null (Integer),</span>
+<span class="c">// et l'unboxing null → int explose.</span>
+
+<span class="c">// Correction 1 : valeur par défaut</span>
+<span class="k">int</span> n1 = stock.getOrDefault(<span class="o">"poires"</span>, 0);
+
+<span class="c">// Correction 2 : garder le wrapper et tester</span>
+<span class="h">Integer</span> n2 = stock.get(<span class="o">"poires"</span>);
+<span class="k">if</span> (n2 != <span class="k">null</span>) { <span class="c">/* ... */</span> }</code></pre>
+        <p>C'est le croisement des deux pièges du thème : autoboxing + <code>null</code>. Il est si
+        fréquent qu'il faut le reconnaître au premier coup d'œil dans une stack trace.</p>
+      </div></details>
+    </div>
+
+  </section>
+
+  <div class="pager">
+    <a href="01-demarrage-outillage.html"><span class="dir">← Thème précédent</span><span class="lbl">01 · Démarrage &amp; outillage</span></a>
+    <a class="next" href="03-poo-a-la-java.html"><span class="dir">Thème suivant →</span><span class="lbl">03 · La POO à la sauce Java</span></a>
+  </div>
+
+</div>
+</body>
+</html>

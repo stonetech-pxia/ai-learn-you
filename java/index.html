@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java Pro — Tutoriel complet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">Tutoriel · Pour développeurs expérimentés</span>
+    <h1>Java pour développeur expérimenté</h1>
+    <p class="lead">Sept thèmes progressifs pour apprendre Java quand on sait déjà programmer.
+    On ne réexplique pas ce qu'est une boucle : on va droit à ce qui est <em>spécifique</em> à Java —
+    son système de types, sa JVM, ses idiomes et ses pièges. Chaque thème contient des explications,
+    du code commenté et des exercices avec solutions repliables.</p>
+  </header>
+
+  <div class="note">
+    <strong>Comment utiliser ce tutoriel.</strong> Suis les thèmes dans l'ordre : chacun s'appuie sur le
+    précédent. Fais les exercices <em>avant</em> d'ouvrir les solutions. Garde un terminal ouvert avec
+    <code>jshell</code> (le REPL de Java) pour tester chaque concept au fil de la lecture.
+  </div>
+
+  <div class="card-grid">
+
+    <a class="theme-card" href="01-demarrage-outillage.html">
+      <span class="num">Thème 01</span>
+      <h3>Démarrage &amp; outillage</h3>
+      <p>JDK, JVM, bytecode. Compiler et exécuter, JShell, structure d'un projet, Maven et le classpath.</p>
+      <div class="tags"><span class="tag">JDK</span><span class="tag">jshell</span><span class="tag">maven</span><span class="tag">classpath</span></div>
+    </a>
+
+    <a class="theme-card" href="02-types-syntaxe.html">
+      <span class="num">Thème 02</span>
+      <h3>Types &amp; syntaxe essentielle</h3>
+      <p>Primitives vs objets, == vs equals, String immuable, var, switch expressions, tableaux.</p>
+      <div class="tags"><span class="tag">primitives</span><span class="tag">equals</span><span class="tag">String</span><span class="tag">var</span></div>
+    </a>
+
+    <a class="theme-card" href="03-poo-a-la-java.html">
+      <span class="num">Thème 03</span>
+      <h3>La POO à la sauce Java</h3>
+      <p>Classes, interfaces, héritage, polymorphisme. Records, enums, sealed classes, static et visibilité.</p>
+      <div class="tags"><span class="tag">interface</span><span class="tag">record</span><span class="tag">enum</span><span class="tag">sealed</span></div>
+    </a>
+
+    <a class="theme-card" href="04-generiques-collections.html">
+      <span class="num">Thème 04</span>
+      <h3>Génériques &amp; collections</h3>
+      <p>List, Set, Map et leurs implémentations. Generics, type erasure, wildcards, equals/hashCode.</p>
+      <div class="tags"><span class="tag">List</span><span class="tag">Map</span><span class="tag">&lt;T&gt;</span><span class="tag">hashCode</span></div>
+    </a>
+
+    <a class="theme-card" href="05-lambdas-streams.html">
+      <span class="num">Thème 05</span>
+      <h3>Lambdas, Streams &amp; Optional</h3>
+      <p>Le versant fonctionnel de Java : interfaces fonctionnelles, références de méthodes, pipelines Stream, Optional.</p>
+      <div class="tags"><span class="tag">lambda</span><span class="tag">stream</span><span class="tag">Optional</span><span class="tag">collect</span></div>
+    </a>
+
+    <a class="theme-card" href="06-exceptions-io.html">
+      <span class="num">Thème 06</span>
+      <h3>Exceptions &amp; I/O</h3>
+      <p>Checked vs unchecked, try-with-resources, bonnes pratiques. Lire et écrire des fichiers avec java.nio.</p>
+      <div class="tags"><span class="tag">checked</span><span class="tag">try-with</span><span class="tag">Files</span><span class="tag">Path</span></div>
+    </a>
+
+    <a class="theme-card" href="07-concurrence-ecosysteme.html">
+      <span class="num">Thème 07</span>
+      <h3>Concurrence &amp; écosystème pro</h3>
+      <p>Threads, ExecutorService, virtual threads. Tests avec JUnit 5, dépendances Maven, panorama de l'écosystème.</p>
+      <div class="tags"><span class="tag">threads</span><span class="tag">virtual</span><span class="tag">JUnit</span><span class="tag">Spring</span></div>
+    </a>
+
+  </div>
+
+  <h2>Pré-requis</h2>
+  <p>Ce tutoriel suppose que tu maîtrises déjà un autre langage (Python, JavaScript, Go, C#…) : variables,
+  fonctions, structures de contrôle, notions d'objet, ligne de commande. Aucune connaissance préalable de
+  Java n'est nécessaire. Les comparaisons avec d'autres langages sont utilisées à dessein pour aller plus vite.</p>
+
+  <h2>Installation</h2>
+  <p>Il te faut un <strong>JDK récent</strong> (Java 21 LTS ou plus). Recommandé : <a href="https://adoptium.net/">Eclipse Temurin</a>
+  ou via un gestionnaire de versions comme <a href="https://sdkman.io/">SDKMAN!</a> (Linux/macOS) ou
+  <code>winget install EclipseAdoptium.Temurin.21.JDK</code> (Windows).</p>
+
+  <div class="tip">
+    <strong>Vérifie ton installation avant de commencer.</strong>
+    <pre><code><span class="p">$</span> <span class="k">java</span> --version
+<span class="o">openjdk 21.0.4 2024-07-16 LTS</span>
+<span class="p">$</span> <span class="k">javac</span> --version
+<span class="o">javac 21.0.4</span>
+<span class="p">$</span> <span class="k">jshell</span> --version
+<span class="o">jshell 21.0.4</span></code></pre>
+    Si <code>javac</code> manque, tu as installé un JRE et non un JDK — réinstalle le JDK complet.
+  </div>
+
+  <div class="pager">
+    <a class="disabled"></a>
+    <a class="next" href="01-demarrage-outillage.html">
+      <span class="dir">Commencer par</span>
+      <span class="lbl">Thème 01 · Démarrage &amp; outillage →</span>
+    </a>
+  </div>
+
+</div>
+</body>
+</html>
